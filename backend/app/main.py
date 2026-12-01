@@ -455,6 +455,12 @@ def create_app(database_path: str | Path | None = None) -> FastAPI:
                     db.rollback()
                     return None
 
+                async with active_media_lock:
+                    media_connected = session_id in active_media_sockets
+                if not media_connected:
+                    db.rollback()
+                    return None
+
                 # Select only connected READY devices. A slow or newly joined
                 # Speaker must not hold the first working Speaker behind a group gate.
                 connected = await manager.connected_devices(session_id)
