@@ -8,6 +8,8 @@
 
 **Project website:** [Sync In It](./frontend)
 
+**Browser Studio:** [Open the browser Host/Speaker mode](/browser) · [Deployment and validation guide](docs/Browser_Studio.md)
+
 ## Current branch and release state
 
 - **Current main commit:** `9f46f905ada3fe654aeec1053c1e620034e63d67` — cloud transport migration merged through [PR #94](https://github.com/Shreyas-patil07/Sync-in-it/pull/94).
