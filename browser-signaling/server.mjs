@@ -528,7 +528,7 @@ function handleMessage(socket, message) {
       permissions: 'host',
       globalVolume: 1,
       lowPassFrequency: 20_000,
-      metronome: { enabled: false, bpm: 120 },
+      metronome: { enabled: false, bpm: 120, startAt: null },
       spatialEnabled: false,
       listenerPosition: { x: 50, y: 50 },
       chat: [],
@@ -705,9 +705,11 @@ function handleMessage(socket, message) {
 
   if (message.type === 'set-metronome') {
     if (!requireMutation(socket)) return;
+    const enabled = Boolean(message.enabled);
     room.metronome = {
-      enabled: Boolean(message.enabled),
+      enabled,
       bpm: Math.max(30, Math.min(240, Number(message.bpm) || 120)),
+      startAt: enabled ? Date.now() + scheduleDelay(room) : null,
     };
     broadcast(room, { type: 'metronome', config: room.metronome });
     return;

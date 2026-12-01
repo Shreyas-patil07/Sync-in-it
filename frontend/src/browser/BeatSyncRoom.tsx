@@ -129,6 +129,7 @@ export default function BeatSyncRoom() {
   const [lyricsFileName, setLyricsFileName] = useState('');
   const [metronomeEnabled, setMetronomeEnabled] = useState(false);
   const [metronomeBpm, setMetronomeBpm] = useState(120);
+  const [metronomeStartAt, setMetronomeStartAt] = useState<number | null>(null);
   const [activeRooms, setActiveRooms] = useState<Array<Record<string, unknown>>>([]);
   const [showRooms, setShowRooms] = useState(false);
 
@@ -158,7 +159,7 @@ export default function BeatSyncRoom() {
   const nudgeRef = useRef(0);
   const metronomeTimerRef = useRef<number | null>(null);
   const nextBeatTimeRef = useRef(0);
-  const metronomeRef = useRef({ enabled: false, bpm: 120 });
+  const metronomeRef = useRef({ enabled: false, bpm: 120, startAt: null as number | null });
   const userClosedRef = useRef(false);
   const loadingRef = useRef(new Set<string>());
   const handleIncomingRef = useRef<(message: Record<string, unknown>) => void>(() => {});
@@ -174,7 +175,7 @@ export default function BeatSyncRoom() {
   useEffect(() => { playbackRef.current = playback; }, [playback]);
   useEffect(() => { clockFitRef.current = clockFit; }, [clockFit]);
   useEffect(() => { nudgeRef.current = nudgeMs; }, [nudgeMs]);
-  useEffect(() => { metronomeRef.current = { enabled: metronomeEnabled, bpm: metronomeBpm }; }, [metronomeEnabled, metronomeBpm]);
+  useEffect(() => { metronomeRef.current = { enabled: metronomeEnabled, bpm: metronomeBpm, startAt: metronomeStartAt }; }, [metronomeEnabled, metronomeBpm, metronomeStartAt]);
   useEffect(() => {
     if (masterGainRef.current && audioContextRef.current) {
       masterGainRef.current.gain.setTargetAtTime(volume, audioContextRef.current.currentTime, 0.04);
@@ -251,9 +252,10 @@ export default function BeatSyncRoom() {
     }
     if (Array.isArray(snapshot.chat)) setChat(snapshot.chat as ChatItem[]);
     if (snapshot.metronome && typeof snapshot.metronome === 'object') {
-      const config = snapshot.metronome as { enabled?: boolean; bpm?: number };
+      const config = snapshot.metronome as { enabled?: boolean; bpm?: number; startAt?: number | null };
       setMetronomeEnabled(Boolean(config.enabled));
       if (typeof config.bpm === 'number') setMetronomeBpm(config.bpm);
+      setMetronomeStartAt(typeof config.startAt === 'number' ? config.startAt : null);
     }
   }, [updatePeers]);
 
@@ -352,9 +354,10 @@ export default function BeatSyncRoom() {
         }
         break;
       case 'metronome': {
-        const config = message.config as { enabled?: boolean; bpm?: number };
+        const config = message.config as { enabled?: boolean; bpm?: number; startAt?: number | null };
         setMetronomeEnabled(Boolean(config?.enabled));
         if (typeof config?.bpm === 'number') setMetronomeBpm(config.bpm);
+        setMetronomeStartAt(typeof config?.startAt === 'number' ? config.startAt : null);
         break;
       }
       case 'spatial-config': {
@@ -822,14 +825,19 @@ export default function BeatSyncRoom() {
 
   useEffect(() => {
     const context = audioContextRef.current;
-    if (!context) return;
-    if (!metronomeEnabled) {
-      if (metronomeTimerRef.current !== null) window.clearInterval(metronomeTimerRef.current);
-      metronomeTimerRef.current = null;
-      return;
+    const fit = clockFitRef.current;
+    if (metronomeTimerRef.current !== null) window.clearInterval(metronomeTimerRef.current);
+    metronomeTimerRef.current = null;
+    if (!context || !metronomeEnabled || !clockReady || !fit || metronomeStartAt === null) return;
+
+    const intervalMs = 60_000 / metronomeBpm;
+    const serverNow = Date.now() + fit.offsetMs;
+    let firstBeatAt = metronomeStartAt;
+    if (firstBeatAt <= serverNow) {
+      firstBeatAt += Math.ceil((serverNow - firstBeatAt) / intervalMs) * intervalMs;
     }
+    nextBeatTimeRef.current = toAudioTime(context, firstBeatAt, fit.offsetMs, nudgeRef.current);
     const interval = 60 / metronomeBpm;
-    nextBeatTimeRef.current = context.currentTime + 0.08;
     metronomeTimerRef.current = window.setInterval(() => {
       const ctx = audioContextRef.current;
       if (!ctx || ctx.state !== 'running') return;
@@ -853,7 +861,7 @@ export default function BeatSyncRoom() {
       if (metronomeTimerRef.current !== null) window.clearInterval(metronomeTimerRef.current);
       metronomeTimerRef.current = null;
     };
-  }, [metronomeEnabled, metronomeBpm, playback.trackId]);
+  }, [clockReady, metronomeEnabled, metronomeBpm, metronomeStartAt, playback.trackId]);
 
   useEffect(() => () => {
     userClosedRef.current = true;
