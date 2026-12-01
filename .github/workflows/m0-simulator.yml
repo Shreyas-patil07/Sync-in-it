@@ -8,12 +8,14 @@ on:
       - "core/**"
       - "sim/**"
       - "tools/**"
+      - "android/app/src/main/kotlin/com/syncinit/app/PreviewConfig.kt"
       - ".github/workflows/m0-simulator.yml"
   pull_request:
     paths:
       - "core/**"
       - "sim/**"
       - "tools/**"
+      - "android/app/src/main/kotlin/com/syncinit/app/PreviewConfig.kt"
       - ".github/workflows/m0-simulator.yml"
   workflow_dispatch:
 
