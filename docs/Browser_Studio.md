@@ -9,7 +9,9 @@ The Browser Studio is the second product surface in Sync In It. Open it at `/bro
 - Microphone capture and browser-tab audio capture where supported by the browser.
 - One-to-one WebRTC audio tracks with Opus preference, ICE negotiation and RTP/RTCP statistics.
 - Up to eight Speaker peers per Host in the signaling service.
-- NTP-inspired clock probes, a readiness gate, and a future-time output-unmute command.
+- NTP-inspired clock probes, a readiness gate, and one future-time output-release deadline shared by the Host's local monitor and every ready Speaker.
+- The Host's local-file monitor remains muted while peers join and prepare; it is released on the same AudioContext output-timestamp mapping used for the scheduled start.
+- Early Host offers/candidates are queued by the Speaker until its peer connection is initialized, avoiding the room-join signaling race.
 - Host controls for per-Speaker trim, virtual listening-source position, distance-based gain, low-pass cutoff and per-Speaker timing nudge.
 - Room chat with message-length validation and per-connection rate limiting.
 - Secure-context checks and an explicit signaling-origin allowlist.
@@ -115,7 +117,7 @@ This is a browser-audio mode with the capabilities listed above, not a claim of 
 - No metronome control is implemented in this browser mode yet.
 - No persistent room, playlist, or chat history exists; signaling rooms and messages are process-local.
 - The media topology is Host-to-each-Speaker peer-to-peer. Host upload bandwidth grows with every Speaker.
-- Browser-owned WebRTC jitter buffers and operating-system audio output are not sample-addressable. NTP-inspired clock fitting and scheduled gain release do not guarantee sample-accurate or acoustically aligned playback.
+- Browser-owned WebRTC jitter buffers and operating-system audio output are not sample-addressable. Coordinated Host/Speaker output release improves start alignment, but does not guarantee sample-accurate or acoustically aligned playback. Per-device jitter-buffer and output-path latency still require physical measurement and calibration.
 - The timing nudge is a manual per-Speaker adjustment, not an automatic drift controller or acoustic calibration.
 - The eight-Speaker limit is a prototype cap, not a measured capacity guarantee.
 
