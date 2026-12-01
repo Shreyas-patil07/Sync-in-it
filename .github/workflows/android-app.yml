@@ -104,7 +104,7 @@ jobs:
 
       - name: Upload updateable debug APK
         if: success() && steps.preview_signing.outputs.enabled == 'true'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: sync-in-it-android-preview-${{ github.sha }}
           path: android/app/build/outputs/apk/debug/app-debug.apk
