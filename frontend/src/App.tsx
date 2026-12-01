@@ -85,6 +85,7 @@ function Hero() {
         <p className="hero-lede">Sync In It is building a local-network audio system around one shared clock. The Android preview implements multi-Speaker admission, PCM16 fan-out and a coordinated playback-start path. Preview v0.6.1 adds persistent diagnostic text export and replayable clock-probe telemetry; physical READY and acoustic synchronization are still unverified.</p>
         <div className="hero-actions">
           <a className="button button-primary" href="/downloads">Get Android preview <Arrow /></a>
+          <a className="button button-secondary" href="/browser" onClick={(event) => { event.preventDefault(); window.history.pushState({}, '', '/browser'); window.dispatchEvent(new PopStateEvent('popstate')); window.scrollTo({ top: 0, behavior: 'smooth' }); }}>Open Browser Studio <Arrow /></a>
           <a className="button button-text" href={STATUS_DOC} target="_blank" rel="noreferrer">Read current engineering status <Arrow diagonal /></a>
         </div>
         <div className="hero-status"><span className="status-point" /><span>{VERSION} released</span><span className="status-separator">·</span><span>Post-fix physical validation pending</span></div>
