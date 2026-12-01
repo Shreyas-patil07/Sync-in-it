@@ -140,6 +140,30 @@ private fun hostAuthorizationAndConflictArePreserved() {
     }
 }
 
+private fun indexedPcmPacketPreservesSampleTimeline() {
+    val pcm = ByteArray(BackendIndexedPcmPacket.PCM_BYTES) { (it % 127).toByte() }
+    val encoded = BackendIndexedPcmPacket.encode(3L * BackendIndexedPcmPacket.FRAMES_PER_PACKET, pcm)
+    val decoded = BackendIndexedPcmPacket.decode(encoded)
+
+    expect(
+        encoded.size == BackendIndexedPcmPacket.HEADER_BYTES + BackendIndexedPcmPacket.PCM_BYTES,
+        "indexed PCM header and payload sizes are stable"
+    )
+    expect(
+        decoded.firstSampleIndex == 3L * BackendIndexedPcmPacket.FRAMES_PER_PACKET,
+        "indexed PCM first sample index survives the wire codec"
+    )
+    expect(decoded.pcm16LittleEndian.contentEquals(pcm), "PCM payload survives the wire codec")
+
+    var invalidIndexRejected = false
+    try {
+        BackendIndexedPcmPacket.encode(1L, pcm)
+    } catch (_: IllegalArgumentException) {
+        invalidIndexRejected = true
+    }
+    expect(invalidIndexRejected, "unaligned source sample indices are rejected")
+}
+
 private fun websocketAuthenticatesInFirstFrameAndSendsCommands() {
     val server = MockWebServer()
     server.start()
@@ -210,6 +234,7 @@ fun main() {
     hostAuthorizationAndConflictArePreserved()
     speakerCanLeaveItsOwnBackendSession()
     websocketAuthenticatesInFirstFrameAndSendsCommands()
+    indexedPcmPacketPreservesSampleTimeline()
     runBackendSessionCoordinatorTests()
     println("Backend client and session coordinator contract tests passed.")
 }
