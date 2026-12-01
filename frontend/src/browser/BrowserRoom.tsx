@@ -146,6 +146,39 @@ function formatBitrate(value: number): string {
   return value < 1000 ? `${value.toFixed(0)} kb/s` : `${(value / 1000).toFixed(2)} Mb/s`;
 }
 
+function audioContextTimeAtPerformanceTime(context: AudioContext, targetPerformanceMs: number): number {
+  const output = typeof context.getOutputTimestamp === 'function'
+    ? context.getOutputTimestamp()
+    : null;
+  if (output && Number.isFinite(output.performanceTime) && Number.isFinite(output.contextTime) &&
+      output.performanceTime > 0) {
+    return output.contextTime + (targetPerformanceMs - output.performanceTime) / 1000;
+  }
+  return context.currentTime + Math.max(0, targetPerformanceMs - performance.now()) / 1000;
+}
+
+function scheduleGainAtPerformanceTime(
+  context: AudioContext,
+  gain: GainNode,
+  targetPerformanceMs: number,
+  targetGain: number,
+) {
+  const now = context.currentTime;
+  const targetTime = Math.max(now, audioContextTimeAtPerformanceTime(context, targetPerformanceMs));
+  gain.gain.cancelScheduledValues(now);
+  gain.gain.setValueAtTime(0, now);
+  gain.gain.setValueAtTime(targetGain, targetTime);
+  if (targetGain > 0) gain.gain.linearRampToValueAtTime(targetGain, targetTime + 0.012);
+  else gain.gain.setTargetAtTime(0, targetTime, 0.015);
+}
+
+function muteGainNow(context: AudioContext, gain: GainNode | null) {
+  if (!gain || context.state === 'closed') return;
+  const now = context.currentTime;
+  gain.gain.cancelScheduledValues(now);
+  gain.gain.setTargetAtTime(0, now, 0.015);
+}
+
 function peerView(peer: HostPeer): PeerView {
   return {
     id: peer.id,
@@ -200,9 +233,12 @@ export default function BrowserRoom() {
   const hostElementSourceRef = useRef<MediaElementAudioSourceNode | null>(null);
   const hostDestinationRef = useRef<MediaStreamAudioDestinationNode | null>(null);
   const hostAudioRef = useRef<HTMLAudioElement>(null);
+  const hostMonitorGainRef = useRef<GainNode | null>(null);
   const speakerContextRef = useRef<AudioContext | null>(null);
   const fileUrlRef = useRef('');
   const cleanupRef = useRef(false);
+  const handleServerMessageRef = useRef<((message: Record<string, unknown>) => Promise<void>) | null>(null);
+  const pendingSpeakerSignalsRef = useRef<Array<{ peerId: string; payload: SignalPayload }>>([]);
 
   useEffect(() => {
     setIsSecure(window.isSecureContext);
@@ -309,7 +345,9 @@ export default function BrowserRoom() {
 
     hostStreamRef.current?.getTracks().forEach((track) => track.stop());
     hostStreamRef.current = null;
+    if (hostAudioContextRef.current) muteGainNow(hostAudioContextRef.current, hostMonitorGainRef.current);
     if (hostAudioRef.current) hostAudioRef.current.pause();
+    pendingSpeakerSignalsRef.current = [];
     if (hostDestinationRef.current) {
       hostElementSourceRef.current?.disconnect(hostDestinationRef.current);
       hostDestinationRef.current.stream.getTracks().forEach((track) => track.stop());
@@ -388,7 +426,7 @@ export default function BrowserRoom() {
 
     socket.onmessage = (event) => {
       const message = parseMessage(String(event.data));
-      if (message) void handleServerMessage(message);
+      if (message) void handleServerMessageRef.current?.(message);
     };
     socket.onclose = () => {
       if (!cleanupRef.current && roleRef.current !== 'idle') {
@@ -446,7 +484,13 @@ export default function BrowserRoom() {
 
     if (!hostElementSourceRef.current) {
       hostElementSourceRef.current = context.createMediaElementSource(audio);
-      hostElementSourceRef.current.connect(context.destination);
+    }
+    if (!hostMonitorGainRef.current) {
+      const monitorGain = context.createGain();
+      monitorGain.gain.value = 0;
+      hostMonitorGainRef.current = monitorGain;
+      hostElementSourceRef.current.connect(monitorGain);
+      monitorGain.connect(context.destination);
     }
     if (hostDestinationRef.current) {
       hostElementSourceRef.current.disconnect(hostDestinationRef.current);
@@ -924,6 +968,14 @@ export default function BrowserRoom() {
         if (message.type === 'room-joined') {
           const hostPeerId = String(message.hostPeerId ?? '');
           createSpeakerPeer(hostPeerId);
+          const pendingSignals = pendingSpeakerSignalsRef.current.splice(0);
+          for (const pending of pendingSignals) {
+            await handleServerMessage({
+              type: 'signal',
+              fromPeerId: pending.peerId,
+              payload: pending.payload,
+            });
+          }
         }
         break;
       }
@@ -940,9 +992,9 @@ export default function BrowserRoom() {
         break;
       }
       case 'room-closed':
+        stopSession(false);
         setError('The Host closed the room.');
         setStatus('Room closed.');
-        stopSession(false);
         break;
       case 'chat-message': {
         const peerId = String(message.peerId ?? '');
@@ -975,7 +1027,13 @@ export default function BrowserRoom() {
           }
         } else {
           const speaker = speakerRef.current;
-          if (!speaker || peerId !== speaker.hostPeerId) break;
+          if (!speaker) {
+            if (roleRef.current === 'speaker' && pendingSpeakerSignalsRef.current.length < 32) {
+              pendingSpeakerSignalsRef.current.push({ peerId, payload });
+            }
+            break;
+          }
+          if (peerId !== speaker.hostPeerId) break;
           if (payload.kind === 'description' && payload.description) {
             await speaker.pc.setRemoteDescription(payload.description);
             for (const candidate of speaker.pendingCandidates.splice(0)) {
@@ -995,14 +1053,20 @@ export default function BrowserRoom() {
         }
         break;
       }
-      case 'error':
-        setError(String(message.message ?? 'Signaling server error.'));
-        setStatus('Signaling error.');
-        if (message.code === 'room_not_found' || message.code === 'room_full' ||
-            message.code === 'already_in_room' || message.code === 'rate_limited') {
-          setBusy(false);
+      case 'error': {
+        const messageText = String(message.message ?? 'Signaling server error.');
+        const joinFailure = message.code === 'room_not_found' || message.code === 'room_full' ||
+          message.code === 'already_in_room' || message.code === 'rate_limited';
+        if (joinFailure && roleRef.current === 'speaker') {
+          stopSession(false);
+          setStatus('Join failed.');
+        } else {
+          setStatus('Signaling error.');
         }
+        setError(messageText);
+        if (joinFailure) setBusy(false);
         break;
+      }
       case 'left-room':
         setStatus('Left the room.');
         break;
@@ -1010,6 +1074,8 @@ export default function BrowserRoom() {
         break;
     }
   }
+
+  handleServerMessageRef.current = handleServerMessage;
 
   async function startHost() {
     setError('');
@@ -1078,16 +1144,25 @@ export default function BrowserRoom() {
         sendJson(peer.channel, { type: 'start-at', hostStartAtMs });
       }
     }
+    if (hostAudioContextRef.current && hostMonitorGainRef.current) {
+      scheduleGainAtPerformanceTime(
+        hostAudioContextRef.current,
+        hostMonitorGainRef.current,
+        hostStartAtMs,
+        1,
+      );
+    }
     setScheduled(true);
-    setStatus('A common future output-unmute time was sent to the connected Speakers.');
+    setStatus('Host monitor and connected Speakers are scheduled against the same clock deadline.');
   }
 
   function stopOutput() {
     for (const peer of hostPeersRef.current.values()) {
       if (peer.channel) sendJson(peer.channel, { type: 'stop-output' });
     }
+    if (hostAudioContextRef.current) muteGainNow(hostAudioContextRef.current, hostMonitorGainRef.current);
     setScheduled(false);
-    setStatus('Output muted on connected Speakers.');
+    setStatus('Host monitor and connected Speaker outputs are muted.');
   }
 
   function selectTrack(index: number) {
@@ -1288,7 +1363,7 @@ export default function BrowserRoom() {
                   <strong>{roomCode || '--------'}</strong>
                   <button className="button button-secondary" onClick={() => void navigator.clipboard?.writeText(roomCode)}>Copy code</button>
                 </div>
-                <p className="browser-inline-note">The audio source is live. Speakers connect independently; their WebRTC jitter buffers are managed by the browser.</p>
+                <p className="browser-inline-note">The source stream runs muted locally while Speakers prepare. Schedule group output to release the Host monitor and every ready Speaker against one shared clock deadline. Browser WebRTC jitter buffers still add device-specific latency.</p>
                 <section className="browser-spatial-panel" aria-label="Spatial audio controls">
                   <div className="browser-spatial-heading">
                     <div><span>SPATIAL AUDIO</span><p>Move the virtual listening point to change each Speaker’s relative gain.</p></div>
