@@ -114,13 +114,16 @@ class BackendApiClient(
 
     private data class ClockProbeSample(
         val requestStartedNs: Long,
-        val serverTimeNs: Long,
+        val serverReceiveNs: Long,
+        val serverSendNs: Long,
         val responseReceivedNs: Long
     ) {
         val roundTripNs: Long
-            get() = responseReceivedNs - requestStartedNs
+            get() = (responseReceivedNs - requestStartedNs) -
+                (serverSendNs - serverReceiveNs)
         val offsetNs: Long
-            get() = serverTimeNs - (requestStartedNs + roundTripNs / 2L)
+            get() = ((serverReceiveNs - requestStartedNs) +
+                (serverSendNs - responseReceivedNs)) / 2L
     }
 
     private fun measureClockProbe(
@@ -132,9 +135,15 @@ class BackendApiClient(
         val requestStartedNs = System.nanoTime()
         onRequestStarted()
         val body = executeJson(request, expectedCode = 200)
+        val legacyServerTimeNs = body.requiredLong("server_monotonic_ns")
+        val serverReceiveNs = body.get("server_receive_monotonic_ns")
+            ?.takeUnless { it.isJsonNull }?.asLong ?: legacyServerTimeNs
+        val serverSendNs = body.get("server_send_monotonic_ns")
+            ?.takeUnless { it.isJsonNull }?.asLong ?: legacyServerTimeNs
         return ClockProbeSample(
             requestStartedNs = requestStartedNs,
-            serverTimeNs = body.requiredLong("server_monotonic_ns"),
+            serverReceiveNs = serverReceiveNs,
+            serverSendNs = serverSendNs,
             responseReceivedNs = System.nanoTime()
         )
     }
@@ -174,7 +183,7 @@ class BackendApiClient(
                 allSamples += second
 
                 val clientDepartureGapNs = second.requestStartedNs - first.requestStartedNs
-                val serverArrivalGapNs = second.serverTimeNs - first.serverTimeNs
+                val serverArrivalGapNs = second.serverReceiveNs - first.serverReceiveNs
                 if (clientDepartureGapNs >= 0L &&
                     serverArrivalGapNs >= 0L &&
                     abs(clientDepartureGapNs - serverArrivalGapNs) <= NTP_PROBE_GAP_TOLERANCE_NS
