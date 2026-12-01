@@ -712,6 +712,7 @@ class MainActivity : Activity() {
                     context = applicationContext,
                     serverUrl = credentials.serverUrl,
                     participantToken = credentials.participantToken,
+                    sessionId = joined.sessionId,
                     initialServerMinusLocalClockOffsetNs = initialClockOffsetNs,
                     refreshServerMinusLocalClockOffsetNs = {
                         backendApi.estimateServerClockOffsetNs(
@@ -847,9 +848,12 @@ class MainActivity : Activity() {
                     event.type == "playback.scheduled"
                 ) {
                     val startAtNs = event.longField("start_at_server_monotonic_ns")
+                    val startAtSampleIndex = event.longField("start_at_sample_index")
                     val speaker = speakerBackendSession
-                    if (startAtNs != null && speaker?.sessionId == sessionId) {
-                        speaker.room.schedulePlayback(startAtNs)
+                    if (startAtNs != null && startAtSampleIndex != null &&
+                        speaker?.sessionId == sessionId
+                    ) {
+                        speaker.room.schedulePlayback(startAtNs, startAtSampleIndex)
                     }
                 } else if (role == BackendSessionRole.SPEAKER &&
                     event.type == "playback.cancelled"
@@ -895,7 +899,7 @@ class MainActivity : Activity() {
                 check(hostBackendSession === session) { "Host session changed before playback start" }
                 session.media.startSynchronizedPlayback()
                 postStatus(
-                    "Synchronized playback scheduled for ${schedule.speakerCount} Speaker(s)."
+                    "Synchronized playback scheduled for ${schedule.speakerCount} Speaker(s) at source sample ${schedule.startAtSampleIndex}."
                 )
             } catch (error: Exception) {
                 synchronizedPlaybackStartInProgress.set(false)
