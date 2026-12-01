@@ -114,13 +114,23 @@ class BackendApiClient(
 
     private data class ClockProbeSample(
         val requestStartedNs: Long,
-        val serverTimeNs: Long,
+        val serverReceiveTimeNs: Long,
+        val serverSendTimeNs: Long,
         val responseReceivedNs: Long
     ) {
+        // NTP delay: (t3 - t0) - (t2 - t1).
         val roundTripNs: Long
-            get() = responseReceivedNs - requestStartedNs
+            get() = (
+                responseReceivedNs - requestStartedNs -
+                    (serverSendTimeNs - serverReceiveTimeNs)
+                ).coerceAtLeast(0L)
+
+        // NTP server-minus-client offset: ((t1 - t0) + (t2 - t3)) / 2.
         val offsetNs: Long
-            get() = serverTimeNs - (requestStartedNs + roundTripNs / 2L)
+            get() = (
+                (serverReceiveTimeNs - requestStartedNs) +
+                    (serverSendTimeNs - responseReceivedNs)
+                ) / 2L
     }
 
     private fun measureClockProbe(
@@ -132,7 +142,7 @@ class BackendApiClient(
         val call = httpClient.newCall(request)
         val requestStartedNs = System.nanoTime()
         onRequestStarted()
-        val serverTimeNs = call.execute().use { response ->
+        val serverTimes = call.execute().use { response ->
             if (response.code != 200) {
                 throw apiError(response.code, response.body?.string())
             }
@@ -141,22 +151,34 @@ class BackendApiClient(
             if (parsed == null || !parsed.isJsonObject) {
                 throw IOException("Backend returned an invalid clock response")
             }
-            parsed.asJsonObject.requiredLong("server_monotonic_ns")
+            val payload = parsed.asJsonObject
+            val legacyServerTimeNs = payload.requiredLong("server_monotonic_ns")
+            val serverReceiveTimeNs = payload.get("server_receive_monotonic_ns")
+                ?.takeUnless { it.isJsonNull }
+                ?.asLong ?: legacyServerTimeNs
+            val serverSendTimeNs = payload.get("server_send_monotonic_ns")
+                ?.takeUnless { it.isJsonNull }
+                ?.asLong ?: legacyServerTimeNs
+            if (serverReceiveTimeNs < 0L || serverSendTimeNs < serverReceiveTimeNs) {
+                throw IOException("Backend returned invalid monotonic clock timestamps")
+            }
+            serverReceiveTimeNs to serverSendTimeNs
         }
         return ClockProbeSample(
             requestStartedNs = requestStartedNs,
-            serverTimeNs = serverTimeNs,
+            serverReceiveTimeNs = serverTimes.first,
+            serverSendTimeNs = serverTimes.second,
             responseReceivedNs = System.nanoTime()
         )
     }
 
     /**
-     * Estimate server-minus-local monotonic time using paired probes.
+     * Estimate server-minus-local monotonic time using paired four-timestamp NTP probes.
      *
      * Two requests are launched 25 ms apart. A pair is accepted only when the
      * client departure gap agrees with the server arrival gap within 5 ms, which
-     * rejects pairs distorted by asymmetric network queueing. The lower-RTT
-     * sample from the best valid pair supplies the offset.
+     * rejects pairs distorted by asymmetric network queueing. The lower network-RTT
+     * sample from the best valid pair supplies the NTP offset.
      */
     fun estimateServerClockOffsetNs(
         sessionId: String,
@@ -190,7 +212,8 @@ class BackendApiClient(
                 allSamples += second
 
                 val clientDepartureGapNs = second.requestStartedNs - first.requestStartedNs
-                val serverArrivalGapNs = second.serverTimeNs - first.serverTimeNs
+                val serverArrivalGapNs =
+                    second.serverReceiveTimeNs - first.serverReceiveTimeNs
                 if (clientDepartureGapNs >= 0L &&
                     serverArrivalGapNs >= 0L &&
                     abs(clientDepartureGapNs - serverArrivalGapNs) <= NTP_PROBE_GAP_TOLERANCE_NS
