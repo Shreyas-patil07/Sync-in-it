@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 from fastapi.testclient import TestClient
 
+from app.livekit_media import PCM_CHUNK_BYTES, encode_indexed_pcm_packet
 from app.main import create_app
 
 
@@ -188,108 +189,152 @@ def test_session_clock_requires_valid_session_credentials(tmp_path):
     assert invalid_clock.status_code == 401
 
 
-def test_playback_schedule_requires_all_connected_speakers_ready(tmp_path):
+def test_playback_starts_with_first_ready_speaker_and_late_speaker_joins_current_sample(
+    tmp_path, monkeypatch
+):
+    monkeypatch.setenv("LIVEKIT_URL", "wss://syncinit.livekit.cloud")
+    monkeypatch.setenv("LIVEKIT_API_KEY", "test-api-key")
+    monkeypatch.setenv("LIVEKIT_API_SECRET", "test-api-secret")
+    published_frames = []
+
+    class FakePublisher:
+        def __init__(self, room_name: str, identity: str):
+            assert room_name.startswith("syncinit-")
+            assert identity.startswith("media-")
+
+        async def start(self):
+            return None
+
+        async def publish_indexed_pcm(self, sample_index: int, pcm: bytes):
+            published_frames.append((sample_index, pcm))
+
+        async def close(self):
+            return None
+
+    monkeypatch.setattr("app.main.LiveKitPcmPublisher", FakePublisher)
     client = TestClient(create_app(tmp_path / "playback-schedule.sqlite3"))
     host = client.post(
         "/api/v1/sessions",
-        json={"host_name": "Host", "max_speakers": 2},
+        json={"host_name": "Host", "max_speakers": 3},
     ).json()
-    joined = client.post(
+    first = client.post(
         "/api/v1/sessions/join",
-        json={"join_code": host["join_code"], "device_name": "Speaker"},
+        json={"join_code": host["join_code"], "device_name": "Speaker 1"},
     ).json()
     host_headers = {"Authorization": f"Bearer {host['host_token']}"}
-    speaker_headers = {"Authorization": f"Bearer {joined['device_token']}"}
+    first_headers = {"Authorization": f"Bearer {first['device_token']}"}
     schedule_url = f"/api/v1/sessions/{host['session_id']}/playback/schedule"
+    state_url = f"/api/v1/sessions/{host['session_id']}/devices/me/state"
 
     with client.websocket_connect(
         f"/api/v1/sessions/{host['session_id']}/ws"
-    ) as speaker_socket:
-        speaker_socket.send_json({"type": "authenticate", "token": joined["device_token"]})
-        assert speaker_socket.receive_json()["type"] == "authenticated"
-        assert speaker_socket.receive_json()["type"] == "session.snapshot"
-
-        not_ready = client.post(schedule_url, headers=host_headers)
-        assert not_ready.status_code == 409
-        assert not_ready.json()["detail"] == "speakers_not_ready"
+    ) as first_socket:
+        first_socket.send_json(
+            {"type": "authenticate", "token": first["device_token"]}
+        )
+        assert first_socket.receive_json()["type"] == "authenticated"
+        assert first_socket.receive_json()["type"] == "session.snapshot"
 
         with client.websocket_connect(
-            f"/api/v1/sessions/{host['session_id']}/ws"
-        ) as host_socket:
-            host_socket.send_json({"type": "authenticate", "token": host["host_token"]})
-            assert host_socket.receive_json()["type"] == "authenticated"
-            assert host_socket.receive_json()["type"] == "session.snapshot"
-            assert speaker_socket.receive_json()["type"] == "session.host_connected"
+            f"/api/v1/sessions/{host['session_id']}/media/host"
+        ) as media_socket:
+            media_socket.send_json(
+                {"type": "authenticate", "token": host["host_token"]}
+            )
+            media_ready = media_socket.receive_json()
+            assert media_ready["type"] == "media.ready"
+            assert media_ready["sample_indexed"] is True
+
+            not_ready = client.post(schedule_url, headers=host_headers)
+            assert not_ready.status_code == 409
+            assert not_ready.json()["detail"] == "speakers_not_ready"
 
             ready = client.patch(
-                f"/api/v1/sessions/{host['session_id']}/devices/me/state",
-                headers=speaker_headers,
-                json={"state": "ready", "detail": "synchronized PCM sink ready"},
+                state_url,
+                headers=first_headers,
+                json={"state": "ready", "detail": "PCM receiver and shared clock ready"},
             )
             assert ready.status_code == 200
 
             scheduled = client.post(schedule_url, headers=host_headers)
             assert scheduled.status_code == 200
-            payload = scheduled.json()
-            assert payload["speaker_count"] == 1
-            assert payload["start_at_server_monotonic_ns"] > 0
+            first_schedule = scheduled.json()
+            assert first_schedule["speaker_count"] == 1
+            assert first_schedule["start_at_server_monotonic_ns"] > 0
+            assert first_schedule["start_at_sample_index"] == 0
 
-            event = speaker_socket.receive_json()
-            assert event["type"] == "playback.scheduled"
-            assert event["start_at_server_monotonic_ns"] == payload["start_at_server_monotonic_ns"]
+            first_event = first_socket.receive_json()
+            assert first_event["type"] == "playback.scheduled"
+            assert first_event["start_at_server_monotonic_ns"] == first_schedule[
+                "start_at_server_monotonic_ns"
+            ]
+            assert first_event["start_at_sample_index"] == 0
 
             repeated = client.post(schedule_url, headers=host_headers)
             assert repeated.status_code == 409
             assert repeated.json()["detail"] == "playback_already_scheduled"
 
-            late_join = client.post(
+            # The stream advances while Speaker 1 plays from a 4.5 s playout buffer.
+            # A late Speaker scheduled now must start at this source head when the
+            # same 4.5 s delay elapses.
+            pcm = bytes(PCM_CHUNK_BYTES)
+            for sample_index in (0, 960, 1920):
+                media_socket.send_bytes(encode_indexed_pcm_packet(sample_index, pcm))
+            assert [index for index, _ in published_frames] == [0, 960, 1920]
+
+            # Joining after the start boundary is now permitted.
+            late = client.post(
                 "/api/v1/sessions/join",
-                json={
-                    "join_code": host["join_code"],
-                    "device_name": "Late Speaker",
-                },
+                json={"join_code": host["join_code"], "device_name": "Late Speaker"},
             )
-            assert late_join.status_code == 409
-            assert late_join.json()["detail"] == "playback_already_started"
+            assert late.status_code == 201
+            late_device = late.json()
+            late_headers = {"Authorization": f"Bearer {late_device['device_token']}"}
 
-            token_after_start = client.post(
+            # LiveKit credentials are also issued after playback has begun.
+            livekit_token = client.post(
                 f"/api/v1/sessions/{host['session_id']}/livekit-token",
-                headers=speaker_headers,
+                headers=late_headers,
             )
-            assert token_after_start.status_code == 409
-            assert token_after_start.json()["detail"] == "playback_already_started"
+            assert livekit_token.status_code == 200
 
-            from starlette.websockets import WebSocketDisconnect
             with client.websocket_connect(
                 f"/api/v1/sessions/{host['session_id']}/ws"
             ) as late_socket:
                 late_socket.send_json(
-                    {"type": "authenticate", "token": joined["device_token"]}
+                    {"type": "authenticate", "token": late_device["device_token"]}
                 )
-                try:
-                    late_socket.receive_json()
-                except WebSocketDisconnect as error:
-                    assert error.code == 4403
-                else:
-                    raise AssertionError(
-                        "A Speaker event channel was admitted after playback started"
-                    )
+                assert late_socket.receive_json()["type"] == "authenticated"
+                assert late_socket.receive_json()["type"] == "session.snapshot"
+
+                late_ready = client.patch(
+                    state_url,
+                    headers=late_headers,
+                    json={"state": "ready", "detail": "late Speaker receiver ready"},
+                )
+                assert late_ready.status_code == 200
+                late_event = late_socket.receive_json()
+                assert late_event["type"] == "playback.scheduled"
+                assert late_event["start_at_server_monotonic_ns"] > first_schedule[
+                    "start_at_server_monotonic_ns"
+                ]
+                assert late_event["start_at_sample_index"] == 2880
 
 
-
-def test_playback_schedule_waits_for_recently_joined_speakers_to_connect(tmp_path):
-    client = TestClient(create_app(tmp_path / "playback-cohort.sqlite3"))
+def test_one_ready_speaker_is_not_blocked_by_another_joined_device(tmp_path):
+    client = TestClient(create_app(tmp_path / "playback-first-ready.sqlite3"))
     host = client.post(
         "/api/v1/sessions",
         json={"host_name": "Host", "max_speakers": 2},
     ).json()
     first = client.post(
         "/api/v1/sessions/join",
-        json={"join_code": host["join_code"], "device_name": "Speaker 1"},
+        json={"join_code": host["join_code"], "device_name": "Ready Speaker"},
     ).json()
+    # This device has joined the session, but has not connected or become READY.
     client.post(
         "/api/v1/sessions/join",
-        json={"join_code": host["join_code"], "device_name": "Speaker 2"},
+        json={"join_code": host["join_code"], "device_name": "Slow Speaker"},
     )
     host_headers = {"Authorization": f"Bearer {host['host_token']}"}
     speaker_headers = {"Authorization": f"Bearer {first['device_token']}"}
@@ -307,10 +352,21 @@ def test_playback_schedule_waits_for_recently_joined_speakers_to_connect(tmp_pat
         ready = client.patch(
             f"/api/v1/sessions/{host['session_id']}/devices/me/state",
             headers=speaker_headers,
-            json={"state": "ready", "detail": "audio sink and clock ready"},
+            json={"state": "ready", "detail": "audio receiver ready"},
         )
         assert ready.status_code == 200
 
-        response = client.post(schedule_url, headers=host_headers)
-        assert response.status_code == 409
-        assert response.json()["detail"] == "speakers_not_ready"
+        with client.websocket_connect(
+            f"/api/v1/sessions/{host['session_id']}/ws"
+        ) as host_socket:
+            host_socket.send_json(
+                {"type": "authenticate", "token": host["host_token"]}
+            )
+            assert host_socket.receive_json()["type"] == "authenticated"
+            assert host_socket.receive_json()["type"] == "session.snapshot"
+            assert speaker_socket.receive_json()["type"] == "session.host_connected"
+
+            scheduled = client.post(schedule_url, headers=host_headers)
+            assert scheduled.status_code == 200
+            assert scheduled.json()["speaker_count"] == 1
+            assert speaker_socket.receive_json()["type"] == "playback.scheduled"
