@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import { useCallback, useEffect, useRef, useState } from 'react';
+import type { PointerEvent } from 'react';
 import type { ClockFit, ClockProbeSample } from './clockSync';
 import { estimateClock, makeClockSample } from './clockSync';
 import './browser-room.css';
@@ -241,7 +242,7 @@ export default function BrowserRoom() {
     patchHostPeer(peer.id, { trim: peer.trim, volume });
   }, [listenerPosition, patchHostPeer, spatialEnabled]);
 
-  const moveListenerFromPointer = useCallback((event: React.PointerEvent<HTMLDivElement>) => {
+  const moveListenerFromPointer = useCallback((event: PointerEvent<HTMLDivElement>) => {
     if (event.type === 'pointermove' && event.buttons !== 1) return;
     const rect = event.currentTarget.getBoundingClientRect();
     if (rect.width <= 0 || rect.height <= 0) return;
