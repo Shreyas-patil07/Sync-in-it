@@ -160,6 +160,10 @@ export default function BrowserRoom() {
   const [role, setRole] = useState<Role>('idle');
   const [sourceMode, setSourceMode] = useState<SourceMode>('file');
   const [audioFile, setAudioFile] = useState<File | null>(null);
+  const [audioQueue, setAudioQueue] = useState<File[]>([]);
+  const [currentTrackIndex, setCurrentTrackIndex] = useState(0);
+  const [shuffleEnabled, setShuffleEnabled] = useState(false);
+  const [repeatEnabled, setRepeatEnabled] = useState(false);
   const [fileUrl, setFileUrl] = useState('');
   const [roomCode, setRoomCode] = useState('');
   const [joinCode, setJoinCode] = useState('');
@@ -417,8 +421,8 @@ export default function BrowserRoom() {
     await context.resume();
 
     const audio = hostAudioRef.current;
-    audio.src = fileUrl;
-    audio.loop = false;
+    if (audio.src !== fileUrl) audio.src = fileUrl;
+    audio.loop = repeatEnabled;
 
     if (!hostElementSourceRef.current) {
       hostElementSourceRef.current = context.createMediaElementSource(audio);
@@ -435,7 +439,7 @@ export default function BrowserRoom() {
 
     await audio.play();
     return destination.stream;
-  }, [audioFile, fileUrl, sourceMode]);
+  }, [audioFile, fileUrl, repeatEnabled, sourceMode]);
 
   const sampleStats = useCallback(async (pc: RTCPeerConnection, previous: {
     lastBytes: number;
@@ -1057,6 +1061,46 @@ export default function BrowserRoom() {
     setStatus('Output muted on connected Speakers.');
   }
 
+  function selectTrack(index: number) {
+    if (audioQueue.length === 0) return;
+    const next = Math.max(0, Math.min(audioQueue.length - 1, index));
+    setCurrentTrackIndex(next);
+    setAudioFile(audioQueue[next]);
+  }
+
+  function skipTrack(direction: -1 | 1) {
+    if (audioQueue.length < 2) return;
+    if (shuffleEnabled && direction === 1) {
+      const choices = audioQueue.map((_, index) => index).filter((index) => index !== currentTrackIndex);
+      const choice = choices[Math.floor(Math.random() * choices.length)];
+      selectTrack(choice ?? currentTrackIndex);
+      return;
+    }
+    const next = currentTrackIndex + direction;
+    if (next < 0) {
+      if (repeatEnabled) selectTrack(audioQueue.length - 1);
+      return;
+    }
+    if (next >= audioQueue.length) {
+      if (repeatEnabled) selectTrack(0);
+      return;
+    }
+    selectTrack(next);
+  }
+
+  function handleHostTrackEnded() {
+    if (!repeatEnabled) skipTrack(1);
+  }
+
+  useEffect(() => {
+    const audio = hostAudioRef.current;
+    if (role !== 'host' || sourceMode !== 'file' || !fileUrl || !audio) return;
+    if (audio.src !== fileUrl) audio.src = fileUrl;
+    if (audio.paused) {
+      void audio.play().catch(() => setStatus('Track ready. Press Play in the Host player to resume the room stream.'));
+    }
+  }, [fileUrl, role, sourceMode]);
+
   function sendChatMessage() {
     const body = chatDraft.trim().slice(0, 500);
     const socket = socketRef.current;
@@ -1115,7 +1159,16 @@ export default function BrowserRoom() {
                   <span>HOST PLAYER</span>
                   <small>{audioFile?.name ?? 'Local audio'}</small>
                 </div>
-                <audio ref={hostAudioRef} controls src={fileUrl} />
+                <audio ref={hostAudioRef} controls src={fileUrl} onEnded={handleHostTrackEnded} />
+                {audioQueue.length > 0 && (
+                  <div className="browser-queue-controls">
+                    <span>TRACK {currentTrackIndex + 1} / {audioQueue.length}</span>
+                    <button type="button" className="button button-quiet" onClick={() => skipTrack(-1)} disabled={audioQueue.length < 2}>Previous</button>
+                    <label><input type="checkbox" checked={shuffleEnabled} onChange={(event) => setShuffleEnabled(event.target.checked)} /> Shuffle</label>
+                    <label><input type="checkbox" checked={repeatEnabled} onChange={(event) => setRepeatEnabled(event.target.checked)} /> Repeat</label>
+                    <button type="button" className="button button-quiet" onClick={() => skipTrack(1)} disabled={audioQueue.length < 2}>Next</button>
+                  </div>
+                )}
               </div>
             )}
             {role === 'idle' && (
@@ -1147,8 +1200,21 @@ export default function BrowserRoom() {
                   {sourceMode === 'file' && (
                     <div className="browser-field">
                       <label htmlFor="browser-audio-file">Audio file</label>
-                      <input id="browser-audio-file" type="file" accept="audio/*" onChange={(event) => setAudioFile(event.target.files?.[0] ?? null)} />
-                      {audioFile && <small className="browser-field-hint">{audioFile.name}</small>}
+                      <input
+                        id="browser-audio-file"
+                        type="file"
+                        accept="audio/*"
+                        multiple
+                        onChange={(event) => {
+                          const files = Array.from(event.currentTarget.files ?? []);
+                          setAudioQueue(files);
+                          setCurrentTrackIndex(0);
+                          setAudioFile(files[0] ?? null);
+                        }}
+                      />
+                      {audioQueue.length > 0 && (
+                        <small className="browser-field-hint">{audioQueue.length} track{audioQueue.length === 1 ? '' : 's'} queued · {audioFile?.name}</small>
+                      )}
 
                     </div>
                   )}
