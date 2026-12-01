@@ -111,7 +111,7 @@ class CloudHostSession(
                         null -> createDiagnosticChunk(sampleIndex)
                         else -> throw IOException("Unsupported cloud audio source: ${source.javaClass.name}")
                     }
-                    if (!connection.sendPcmChunk(pcm)) {
+                    if (!connection.sendPcmChunk(sampleIndex, pcm)) {
                         throw IOException("Cloud media uplink is backpressured or disconnected")
                     }
 
