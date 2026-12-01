@@ -150,7 +150,8 @@ function audioContextTimeAtPerformanceTime(context: AudioContext, targetPerforma
   const output = typeof context.getOutputTimestamp === 'function'
     ? context.getOutputTimestamp()
     : null;
-  if (output && Number.isFinite(output.performanceTime) && Number.isFinite(output.contextTime) &&
+  if (output && output.performanceTime !== undefined && output.contextTime !== undefined &&
+      Number.isFinite(output.performanceTime) && Number.isFinite(output.contextTime) &&
       output.performanceTime > 0) {
     return output.contextTime + (targetPerformanceMs - output.performanceTime) / 1000;
   }
