@@ -1191,6 +1191,48 @@ export default function BrowserRoom() {
                   <button className="button button-secondary" onClick={() => void navigator.clipboard?.writeText(roomCode)}>Copy code</button>
                 </div>
                 <p className="browser-inline-note">The audio source is live. Speakers connect independently; their WebRTC jitter buffers are managed by the browser.</p>
+                <section className="browser-spatial-panel" aria-label="Spatial audio controls">
+                  <div className="browser-spatial-heading">
+                    <div><span>SPATIAL AUDIO</span><p>Move the virtual listening point to change each Speaker’s relative gain.</p></div>
+                    <label className="browser-spatial-toggle">
+                      <input type="checkbox" checked={spatialEnabled} onChange={(event) => setSpatialEnabled(event.target.checked)} />
+                      <span>Enable</span>
+                    </label>
+                  </div>
+                  <div className="browser-spatial-grid">
+                    <div className="browser-spatial-stage" aria-label="Speaker positions and virtual listening point">
+                      <span className="browser-stage-center">ROOM FIELD</span>
+                      {hostPeers.map((peer, index) => (
+                        <div
+                          className="browser-stage-speaker"
+                          key={peer.id}
+                          style={{ left: `${peer.position.x}%`, top: `${peer.position.y}%` }}
+                          title={`Speaker ${index + 1}`}
+                        ><span>{index + 1}</span></div>
+                      ))}
+                      <div
+                        className="browser-stage-listener"
+                        style={{ left: `${listenerPosition.x}%`, top: `${listenerPosition.y}%` }}
+                        title="Virtual listening source"
+                      ><span>LISTENER</span></div>
+                    </div>
+                    <div className="browser-spatial-settings">
+                      <label>Listening source · horizontal <b>{listenerPosition.x}%</b>
+                        <input type="range" min="0" max="100" value={listenerPosition.x}
+                          onChange={(event) => setListenerPosition((current) => ({ ...current, x: Number(event.target.value) }))} />
+                      </label>
+                      <label>Listening source · vertical <b>{listenerPosition.y}%</b>
+                        <input type="range" min="0" max="100" value={listenerPosition.y}
+                          onChange={(event) => setListenerPosition((current) => ({ ...current, y: Number(event.target.value) }))} />
+                      </label>
+                      <label>Low-pass cutoff <b>{lowPassFrequency >= 20_000 ? 'Off' : `${lowPassFrequency.toLocaleString()} Hz`}</b>
+                        <input type="range" min="500" max="20_000" step="100" value={lowPassFrequency}
+                          onChange={(event) => setLowPassFrequency(Number(event.target.value))} />
+                      </label>
+                      <small>Per-Speaker trim is available in the connected device list. Filtering and gain are applied on each receiving browser.</small>
+                    </div>
+                  </div>
+                </section>
                 <div className="browser-peer-list">
                   <div className="browser-peer-list-heading"><span>CONNECTED SPEAKERS</span><b>{hostPeers.length} / 8</b></div>
                   {hostPeers.length === 0 && <p className="browser-empty-peers">Waiting for a browser Speaker to join…</p>}
@@ -1203,6 +1245,23 @@ export default function BrowserRoom() {
                       <div className="browser-peer-metrics">
                         <span>{peer.ready ? 'READY' : 'SYNCING'}</span>
                         <small>{formatMs(peer.clock?.residualMs, 2)} fit · {peer.packets} RTP packets</small>
+                        <label className="browser-peer-volume">
+                          <span>Trim {Math.round(peer.trim * 100)}% · output {Math.round(peer.volume * 100)}%</span>
+                          <input
+                            type="range"
+                            min="0"
+                            max="100"
+                            value={Math.round(peer.trim * 100)}
+                            aria-label={`Speaker ${hostPeers.findIndex((item) => item.id === peer.id) + 1} volume trim`}
+                            onChange={(event) => {
+                              const activePeer = hostPeersRef.current.get(peer.id);
+                              if (activePeer) {
+                                activePeer.trim = Number(event.target.value) / 100;
+                                applyPeerVolume(activePeer);
+                              }
+                            }}
+                          />
+                        </label>
                       </div>
                     </article>
                   ))}
