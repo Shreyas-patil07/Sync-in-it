@@ -31,6 +31,8 @@ interface ChatMessage {
   sentAt: number;
 }
 
+type SpeakerView = Omit<PeerView, 'position' | 'trim' | 'volume' | 'nudgeMs'>;
+
 interface SignalPayload {
   kind: 'description' | 'candidate';
   description?: RTCSessionDescriptionInit;
@@ -178,7 +180,7 @@ export default function BrowserRoom() {
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [hostPeers, setHostPeers] = useState<PeerView[]>([]);
-  const [speakerState, setSpeakerState] = useState<PeerView | null>(null);
+  const [speakerState, setSpeakerState] = useState<SpeakerView | null>(null);
   const [speakerClock, setSpeakerClock] = useState<ClockFit | null>(null);
   const [speakerStreak, setSpeakerStreak] = useState(0);
   const [scheduled, setScheduled] = useState(false);
