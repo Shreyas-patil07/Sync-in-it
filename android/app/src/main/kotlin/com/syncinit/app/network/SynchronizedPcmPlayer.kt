@@ -336,7 +336,7 @@ internal class SynchronizedPcmPlayer(
                         nextWriteSampleIndex = expected + pcm.size / BYTES_PER_FRAME
                         gapStartedAtNs = 0L
                         bufferChanged.signalAll()
-                        return@synchronized pcm
+                        return@withLock pcm
                     }
 
                     if (playbackStarted.get()) {
