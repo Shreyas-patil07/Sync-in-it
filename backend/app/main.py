@@ -458,11 +458,10 @@ def create_app(database_path: str | Path | None = None) -> FastAPI:
                 # Select only connected READY devices. A slow or newly joined
                 # Speaker must not hold the first working Speaker behind a group gate.
                 connected = await manager.connected_devices(session_id)
-                with database.connect() as read_db:
-                    rows = read_db.execute(
-                        "SELECT id, state FROM devices WHERE session_id = ?",
-                        (session_id,),
-                    ).fetchall()
+                rows = db.execute(
+                    "SELECT id, state FROM devices WHERE session_id = ?",
+                    (session_id,),
+                ).fetchall()
                 ready = {row["id"] for row in rows if row["state"] == "ready"}
                 targets = connected.intersection(ready)
                 if candidate_device_ids is not None:
