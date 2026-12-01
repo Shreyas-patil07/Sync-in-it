@@ -1111,6 +1111,11 @@ export default function BrowserRoom() {
 
   useEffect(() => {
     const audio = hostAudioRef.current;
+    if (audio) audio.loop = repeatEnabled;
+  }, [repeatEnabled]);
+
+  useEffect(() => {
+    const audio = hostAudioRef.current;
     if (role !== 'host' || sourceMode !== 'file' || !fileUrl || !audio) return;
     if (audio.src !== fileUrl) audio.src = fileUrl;
     if (audio.paused) {
@@ -1170,8 +1175,7 @@ export default function BrowserRoom() {
         </div>
         <div className="browser-room-layout">
           <section className="browser-room-panel browser-room-main">
-            {sourceMode === 'file' && fileUrl && (
-              <div className="browser-host-player">
+            <div className="browser-host-player" hidden={sourceMode !== 'file' || !fileUrl}>
                 <div className="browser-host-player-heading">
                   <span>HOST PLAYER</span>
                   <small>{audioFile?.name ?? 'Local audio'}</small>
@@ -1186,8 +1190,7 @@ export default function BrowserRoom() {
                     <button type="button" className="button button-quiet" onClick={() => skipTrack(1)} disabled={audioQueue.length < 2}>Next</button>
                   </div>
                 )}
-              </div>
-            )}
+            </div>
             {role === 'idle' && (
               <>
                 <div className="browser-room-role-grid">
