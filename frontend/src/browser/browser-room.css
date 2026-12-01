@@ -783,3 +783,6 @@
   .bs-track { grid-template-columns: minmax(0,1fr) auto; }
   .bs-track > .button { grid-column: 1 / -1; justify-self: end; }
 }
+
+.bs-track-actions { display:flex; align-items:center; gap:4px; }
+.bs-track-actions .button { min-width:32px; padding-inline:8px; }
