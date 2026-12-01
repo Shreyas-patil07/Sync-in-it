@@ -108,6 +108,7 @@ export default function BeatSyncRoom() {
   const [currentTime, setCurrentTime] = useState(0);
   const [duration, setDuration] = useState(0);
   const [volume, setVolume] = useState(1);
+  const [globalVolume, setGlobalVolume] = useState(1);
   const [lowPassFrequency, setLowPassFrequency] = useState(20_000);
   const [nudgeMs, setNudgeMs] = useState(0);
   const [permissions, setPermissions] = useState<'host' | 'everyone'>('host');
@@ -178,9 +179,9 @@ export default function BeatSyncRoom() {
   useEffect(() => { metronomeRef.current = { enabled: metronomeEnabled, bpm: metronomeBpm, startAt: metronomeStartAt }; }, [metronomeEnabled, metronomeBpm, metronomeStartAt]);
   useEffect(() => {
     if (masterGainRef.current && audioContextRef.current) {
-      masterGainRef.current.gain.setTargetAtTime(volume, audioContextRef.current.currentTime, 0.04);
+      masterGainRef.current.gain.setTargetAtTime(volume * globalVolume, audioContextRef.current.currentTime, 0.04);
     }
-  }, [volume]);
+  }, [globalVolume, volume]);
   useEffect(() => {
     if (lowPassRef.current && audioContextRef.current) {
       lowPassRef.current.frequency.setTargetAtTime(lowPassFrequency, audioContextRef.current.currentTime, 0.05);
@@ -198,7 +199,7 @@ export default function BeatSyncRoom() {
       const spatialGain = context.createGain();
       const panner = context.createStereoPanner();
       const master = context.createGain();
-      master.gain.value = volume;
+      master.gain.value = volume * globalVolume;
       lowPass.connect(spatialGain);
       spatialGain.connect(panner);
       panner.connect(master);
@@ -210,7 +211,7 @@ export default function BeatSyncRoom() {
     }
     if (context.state !== 'running') await context.resume();
     return context;
-  }, [lowPassFrequency, volume]);
+  }, [globalVolume, lowPassFrequency, volume]);
 
   const send = useCallback((type: string, payload: Record<string, unknown> = {}) => {
     const socket = socketRef.current;
@@ -244,7 +245,7 @@ export default function BeatSyncRoom() {
     if (Array.isArray(snapshot.peers)) updatePeers(snapshot.peers);
     if (snapshot.playback && typeof snapshot.playback === 'object') setPlayback(snapshot.playback as Playback);
     if (snapshot.permissions === 'everyone' || snapshot.permissions === 'host') setPermissions(snapshot.permissions);
-    if (typeof snapshot.globalVolume === 'number') setVolume(snapshot.globalVolume);
+    if (typeof snapshot.globalVolume === 'number') setGlobalVolume(snapshot.globalVolume);
     if (typeof snapshot.lowPassFrequency === 'number') setLowPassFrequency(snapshot.lowPassFrequency);
     if (typeof snapshot.spatialEnabled === 'boolean') setSpatialEnabled(snapshot.spatialEnabled);
     if (snapshot.listenerPosition && typeof snapshot.listenerPosition === 'object') {
@@ -342,10 +343,7 @@ export default function BeatSyncRoom() {
         setPermissions(message.permissions === 'everyone' ? 'everyone' : 'host');
         break;
       case 'global-volume':
-        setVolume(Number(message.volume) || 0);
-        if (masterGainRef.current && audioContextRef.current) {
-          masterGainRef.current.gain.setTargetAtTime(Number(message.volume) || 0, audioContextRef.current.currentTime, 0.04);
-        }
+        setGlobalVolume(Number(message.volume) || 0);
         break;
       case 'low-pass':
         setLowPassFrequency(Number(message.frequency) || 20_000);
@@ -425,7 +423,7 @@ export default function BeatSyncRoom() {
       if (playbackRef.current.status === 'playing' && playbackRef.current.trackId === trackId && reachedEnd) {
         setPlayback({ status: 'paused', trackId, trackPositionSeconds: decoded.duration, serverTimeToExecute: Date.now() });
         setCurrentTime(decoded.duration);
-        advanceQueueRef.current();
+        if (roleRef.current === 'host') advanceQueueRef.current();
       }
     };
     sourceRef.current = source;
@@ -734,7 +732,8 @@ export default function BeatSyncRoom() {
         setSearchUnavailable(String(payload.message ?? payload.error ?? 'Music search is unavailable.'));
         setSearchResults([]);
       } else {
-        const value = Array.isArray(payload) ? payload : Array.isArray(payload.results) ? payload.results : Array.isArray(payload.tracks) ? payload.tracks : Array.isArray(payload.data) ? payload.data : [];
+        const data = payload.data as { tracks?: { items?: Array<Record<string, unknown>> } } | undefined;
+        const value = data?.tracks?.items ?? (Array.isArray(payload.results) ? payload.results as Array<Record<string, unknown>> : []);
         setSearchResults(value as Array<Record<string, unknown>>);
       }
     } catch (cause) { setSearchUnavailable(errorMessage(cause)); }
@@ -972,8 +971,8 @@ export default function BeatSyncRoom() {
                     <span>{formatTime(duration)}</span>
                   </div>
                   <div className="bs-playback-options">
-                    <label><input type="checkbox" checked={shuffle} onChange={(event) => setShuffle(event.target.checked)} /> Shuffle</label>
-                    <label><input type="checkbox" checked={repeat} onChange={(event) => setRepeat(event.target.checked)} /> Repeat queue</label>
+                    <label><input type="checkbox" checked={shuffle} disabled={!canControl} onChange={(event) => setShuffle(event.target.checked)} /> Shuffle</label>
+                    <label><input type="checkbox" checked={repeat} disabled={!canControl} onChange={(event) => setRepeat(event.target.checked)} /> Repeat queue</label>
                     <label>My output <input type="range" min="0" max="100" value={Math.round(volume * 100)} onChange={(event) => { const next = Number(event.target.value) / 100; setVolume(next); if (masterGainRef.current && audioContextRef.current) masterGainRef.current.gain.setTargetAtTime(next, audioContextRef.current.currentTime, 0.03); }} /></label>
                   </div>
                 </section>
@@ -991,7 +990,19 @@ export default function BeatSyncRoom() {
                             <span>{String(index + 1).padStart(2, '0')}</span><strong>{track.name}</strong><small>{formatBytes(track.size)} · {ready}/{peers.length} devices ready</small>
                           </button>
                           <span className={ownReady ? 'bs-track-state is-ready' : 'bs-track-state'}>{ownReady ? 'READY' : loading ? 'LOADING' : 'WAITING'}</span>
-                          {role === 'host' && <button className="button button-quiet" onClick={() => { void request('remove-track', { trackId: track.id }).catch((cause) => setError(errorMessage(cause))); }}>Remove</button>}
+                          {role === 'host' && <div className="bs-track-actions">
+                            <button className="button button-quiet" disabled={index === 0} aria-label={`Move ${track.name} up`} onClick={() => {
+                              const reordered = [...tracks];
+                              [reordered[index - 1], reordered[index]] = [reordered[index], reordered[index - 1]];
+                              void request('reorder-tracks', { trackIds: reordered.map((item) => item.id) }).catch((cause) => setError(errorMessage(cause)));
+                            }}>↑</button>
+                            <button className="button button-quiet" disabled={index === tracks.length - 1} aria-label={`Move ${track.name} down`} onClick={() => {
+                              const reordered = [...tracks];
+                              [reordered[index], reordered[index + 1]] = [reordered[index + 1], reordered[index]];
+                              void request('reorder-tracks', { trackIds: reordered.map((item) => item.id) }).catch((cause) => setError(errorMessage(cause)));
+                            }}>↓</button>
+                            <button className="button button-quiet" onClick={() => { void request('remove-track', { trackId: track.id }).catch((cause) => setError(errorMessage(cause))); }}>Remove</button>
+                          </div>}
                         </div>;
                       })}
                     </div>
@@ -1040,7 +1051,7 @@ export default function BeatSyncRoom() {
                   <div className="browser-room-section">
                     <div className="browser-section-title"><span>ROOM PERMISSIONS</span><h2>Who controls playback?</h2></div>
                     <label className="bs-permissions">Allow all devices to control playback <input type="checkbox" checked={permissions === 'everyone'} onChange={(event) => { const next = event.target.checked ? 'everyone' : 'host'; setPermissions(next); void request('set-permissions', { permissions: next }).catch((cause) => setError(errorMessage(cause))); }} /></label>
-                    <label className="bs-slider">Room volume <b>{Math.round(volume * 100)}%</b><input type="range" min="0" max="100" value={Math.round(volume * 100)} onChange={(event) => { const next = Number(event.target.value) / 100; setVolume(next); try { send('set-global-volume', { volume: next }); } catch { /* disconnected */ } }} /></label>
+                    <label className="bs-slider">Room volume <b>{Math.round(globalVolume * 100)}%</b><input type="range" min="0" max="100" value={Math.round(globalVolume * 100)} onChange={(event) => { const next = Number(event.target.value) / 100; setGlobalVolume(next); try { send('set-global-volume', { volume: next }); } catch { /* disconnected */ } }} /></label>
                   </div>
                 )}
 
@@ -1054,7 +1065,7 @@ export default function BeatSyncRoom() {
                   <div className="browser-section-title"><span>MUSIC SEARCH</span><h2>Search a configured provider.</h2><p>Provider search is optional; configure PROVIDER_URL on the room service to enable it.</p></div>
                   <div className="bs-search"><input className="browser-text-input" value={searchQuery} onChange={(event) => setSearchQuery(event.target.value)} placeholder="Search title or artist" /><button className="button button-secondary" disabled={searchBusy || !searchQuery.trim()} onClick={() => void searchMusic()}>{searchBusy ? 'Searching…' : 'Search'}</button></div>
                   {searchUnavailable && <p className="browser-inline-note">{searchUnavailable}</p>}
-                  {searchResults.map((item, index) => <div className="bs-search-result" key={String(item.id ?? index)}><span><strong>{String(item.title ?? item.name ?? 'Track')}</strong><small>{String(item.artist ?? item.artists ?? '')}</small></span><button className="button button-quiet" disabled={role !== 'host' || busy} onClick={() => void addMusicResult(item)}>Add to queue</button></div>)}
+                  {searchResults.map((item, index) => <div className="bs-search-result" key={String(item.id ?? index)}><span><strong>{String(item.title ?? item.name ?? 'Track')}</strong><small>{String((item.performer as { name?: string } | undefined)?.name ?? item.artist ?? item.artists ?? '')}</small></span><button className="button button-quiet" disabled={role !== 'host' || busy} onClick={() => void addMusicResult(item)}>Add to queue</button></div>)}
                 </div>
 
                 <div className="browser-room-section">
