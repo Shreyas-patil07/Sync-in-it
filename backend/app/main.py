@@ -739,6 +739,7 @@ def create_app(database_path: str | Path | None = None) -> FastAPI:
 
     @app.get("/api/v1/sessions/{session_id}/clock")
     def session_clock(session_id: str, token: str = Depends(bearer_token)):
+        server_receive_monotonic_ns = time.monotonic_ns()
         identity = websocket_identity(session_id, token)
         if not identity:
             raise HTTPException(status_code=401, detail="invalid_session_credentials")
@@ -753,7 +754,13 @@ def create_app(database_path: str | Path | None = None) -> FastAPI:
             or session["expires_at"] <= time.time()
         ):
             raise HTTPException(status_code=401, detail="invalid_session")
-        return {"server_monotonic_ns": time.monotonic_ns()}
+        server_send_monotonic_ns = time.monotonic_ns()
+        return {
+            "server_receive_monotonic_ns": server_receive_monotonic_ns,
+            "server_send_monotonic_ns": server_send_monotonic_ns,
+            # Backward-compatible alias used by older Android clients.
+            "server_monotonic_ns": server_send_monotonic_ns,
+        }
 
     @app.post("/api/v1/sessions/{session_id}/playback/schedule")
     async def schedule_playback(session_id: str, host=Depends(require_host)):
