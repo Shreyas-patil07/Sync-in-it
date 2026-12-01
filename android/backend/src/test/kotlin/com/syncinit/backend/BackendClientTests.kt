@@ -237,9 +237,10 @@ private fun pairedClockProbesUseServerMonotonicTime() {
                 request.path == "/api/v1/sessions/session-clock/clock",
                 "clock probe uses the authenticated session clock endpoint"
             )
-            val serverTimeNs = System.nanoTime() + knownOffsetNs
+            val serverReceiveNs = System.nanoTime() + knownOffsetNs
+            val serverSendNs = System.nanoTime() + knownOffsetNs
             return MockResponse().setResponseCode(200).setBody(
-                """{"server_monotonic_ns":$serverTimeNs}"""
+                """{"server_monotonic_ns":$serverSendNs,"server_receive_monotonic_ns":$serverReceiveNs,"server_send_monotonic_ns":$serverSendNs}"""
             )
         }
     }
