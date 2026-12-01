@@ -535,7 +535,7 @@ internal class SynchronizedPcmPlayer(
 
         if (latencyNs > 0L) {
             onStatus(
-                "Audio output latency calibrated · \${latencyNs / 1_000_000L} ms compensation."
+                "Audio output latency calibrated · ${latencyNs / 1_000_000L} ms compensation."
             )
         } else {
             onStatus(
