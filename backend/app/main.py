@@ -907,12 +907,22 @@ def create_app(database_path: str | Path | None = None) -> FastAPI:
                 await websocket.close(code=1011, reason="livekit-not-configured")
                 return
 
+            if session["playback_started_at"] is not None:
+                await websocket.close(
+                    code=4410,
+                    reason="active-playback-media-restart-requires-new-session",
+                )
+                return
+
             async with active_media_lock:
                 if session_id in active_media_sockets:
                     await websocket.close(code=4409, reason="host-media-already-connected")
                     return
                 active_media_sockets[session_id] = websocket
                 registered = True
+
+            async with playback_schedule_lock:
+                current_media_sample_indices[session_id] = 0
 
             await publisher.start()
             async with playback_schedule_lock:

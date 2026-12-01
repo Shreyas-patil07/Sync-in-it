@@ -39,6 +39,7 @@ def test_livekit_tokens_are_role_scoped(tmp_path, monkeypatch):
     assert host_claims.video.room_join is True
     assert host_claims.video.can_publish is True
     assert host_claims.video.can_subscribe is True
+    assert host_claims.video.can_publish_data is True
 
     joined = client.post(
         "/api/v1/sessions/join",

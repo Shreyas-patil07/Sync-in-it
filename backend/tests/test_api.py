@@ -1,4 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
+import time
+
 from fastapi.testclient import TestClient
 
 from app.livekit_media import PCM_CHUNK_BYTES, encode_indexed_pcm_packet

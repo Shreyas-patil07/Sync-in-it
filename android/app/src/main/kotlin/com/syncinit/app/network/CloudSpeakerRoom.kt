@@ -126,6 +126,9 @@ class CloudSpeakerRoom(
                 is RoomEvent.TrackSubscribed -> {
                     val track = event.track as? RemoteAudioTrack ?: return@collect
                     try {
+                        // The raw LiveKit audio track is retained for transport readiness only.
+                        // PCM playback is performed by the sample-indexed AudioTrack below.
+                        track.setVolume(0.0)
                         player.attach(track)
                         trackSetupFailure.set(null)
                         transportReady.set(true)
