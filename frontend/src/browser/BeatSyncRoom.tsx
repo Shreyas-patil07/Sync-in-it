@@ -39,7 +39,7 @@ type Playback = {
 type LyricsLine = { time: number; text: string };
 
 const SIGNALING_URL = ((import.meta.env.VITE_SIGNALING_URL as string | undefined)?.trim() ||
-  'wss://sync-in-it-browser-signaling.onrender.com/signal');
+  'wss://sync-in-it-beatsync-room.onrender.com/signal');
 const SIGNALING_HTTP = new URL(SIGNALING_URL.replace(/^ws:/, 'http:').replace(/^wss:/, 'https:')).origin;
 const MAX_QUEUE_FILES = 30;
 

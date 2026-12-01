@@ -47,7 +47,7 @@ Service environment:
 | PROVIDER_URL | No | Optional BeatSync-compatible provider base URL exposing /api/search?q=... and /api/track?id=.... |
 | PORT | No | Supplied by Render; defaults to 8787. |
 
-The frontend uses wss://sync-in-it-browser-signaling.onrender.com/signal by default. Set VITE_SIGNALING_URL only when using a different room service. For local development, run the signaling service on port 8787, then start the frontend with VITE_SIGNALING_URL=ws://localhost:8787/signal.
+The frontend uses wss://sync-in-it-beatsync-room.onrender.com/signal by default. Set VITE_SIGNALING_URL only when using a different room service. For local development, run the signaling service on port 8787, then start the frontend with VITE_SIGNALING_URL=ws://localhost:8787/signal.
 
 ## Validation
 
