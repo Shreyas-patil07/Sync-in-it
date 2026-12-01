@@ -461,8 +461,8 @@ def create_app(database_path: str | Path | None = None) -> FastAPI:
                     db.rollback()
                     return None
 
-                # Select only connected READY devices. A slow or newly joined
-                # Speaker must not hold the first working Speaker behind a group gate.
+                # Only connected READY devices are eligible. A slow or newly joined
+                # Speaker cannot hold the first working Speaker behind a group gate.
                 connected = await manager.connected_devices(session_id)
                 rows = db.execute(
                     "SELECT id, state FROM devices WHERE session_id = ?",
@@ -486,9 +486,16 @@ def create_app(database_path: str | Path | None = None) -> FastAPI:
                     )
                 db.commit()
 
+            # Reserve these devices and snapshot the current source head while the
+            # PCM publisher is paused at a packet boundary. Network sends happen
+            # after releasing this lock so control-plane delay cannot stall audio.
             start_at_ns = time.monotonic_ns() + PLAYBACK_SCHEDULE_LEAD_NS
             start_sample_index = current_media_sample_indices.get(session_id, 0)
-            delivered = await manager.send_speakers(
+            scheduled_playback_devices.setdefault(session_id, set()).update(targets)
+
+        delivered: set[str] = set()
+        try:
+            delivered = set(await manager.send_speakers(
                 session_id,
                 {
                     "type": "playback.scheduled",
@@ -496,27 +503,29 @@ def create_app(database_path: str | Path | None = None) -> FastAPI:
                     "start_at_sample_index": start_sample_index,
                 },
                 target_device_ids=sorted(targets),
-            )
-            if delivered:
-                scheduled_playback_devices.setdefault(session_id, set()).update(delivered)
-
-            if activate and not delivered:
-                # No Speaker armed the initial start. Permit a retry on the next
-                # READY event rather than leaving an unstarted session half-active.
-                with database.connect() as db:
-                    db.execute(
-                        "UPDATE sessions SET playback_started_at = NULL "
-                        "WHERE id = ? AND playback_started_at = ?",
-                        (session_id, now),
+            ))
+        finally:
+            failed_targets = targets.difference(delivered)
+            if failed_targets:
+                async with playback_schedule_lock:
+                    scheduled_playback_devices.setdefault(session_id, set()).difference_update(
+                        failed_targets
                     )
+                    if activate and not delivered:
+                        with database.connect() as db:
+                            db.execute(
+                                "UPDATE sessions SET playback_started_at = NULL "
+                                "WHERE id = ? AND playback_started_at = ?",
+                                (session_id, now),
+                            )
 
-            if not delivered:
-                return None
-            return {
-                "start_at_server_monotonic_ns": start_at_ns,
-                "start_at_sample_index": start_sample_index,
-                "speaker_count": len(delivered),
-            }
+        if not delivered:
+            return None
+        return {
+            "start_at_server_monotonic_ns": start_at_ns,
+            "start_at_sample_index": start_sample_index,
+            "speaker_count": len(delivered),
+        }
 
     @app.get("/healthz")
     def health():
