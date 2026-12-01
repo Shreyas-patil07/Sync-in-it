@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import type { PointerEvent as ReactPointerEvent } from 'react';
+import './browser-room.css';
 import { estimateClock, makeClockSample, type ClockFit, type ClockProbeSample } from './clockSync';
 
 type Role = 'idle' | 'host' | 'speaker';
@@ -116,7 +118,6 @@ export default function BeatSyncRoom() {
   const [clockFit, setClockFit] = useState<ClockFit | null>(null);
   const [clockReady, setClockReady] = useState(false);
   const [loadingTrackIds, setLoadingTrackIds] = useState<string[]>([]);
-  const [trackReadyPeers, setTrackReadyPeers] = useState<Record<string, number>>({});
   const [shuffle, setShuffle] = useState(false);
   const [repeat, setRepeat] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
@@ -129,7 +130,6 @@ export default function BeatSyncRoom() {
   const [metronomeBpm, setMetronomeBpm] = useState(120);
   const [activeRooms, setActiveRooms] = useState<Array<Record<string, unknown>>>([]);
   const [showRooms, setShowRooms] = useState(false);
-  const [shuffleState, setShuffleState] = useState<number[]>([]);
 
   const socketRef = useRef<WebSocket | null>(null);
   const roomCodeRef = useRef('');
@@ -160,6 +160,10 @@ export default function BeatSyncRoom() {
   const userClosedRef = useRef(false);
   const loadingRef = useRef(new Set<string>());
   const handleIncomingRef = useRef<(message: Record<string, unknown>) => void>(() => {});
+  const loadTrackRef = useRef<(track: Track) => Promise<void>>(async () => undefined);
+  const scheduleLocalPlayRef = useRef<(message: Record<string, unknown>) => void>(() => {});
+  const scheduleLocalPauseRef = useRef<(message: Record<string, unknown>) => void>(() => {});
+  const closeSessionRef = useRef<(announce?: boolean) => void>(() => {});
 
   useEffect(() => { roleRef.current = role; }, [role]);
   useEffect(() => { roomCodeRef.current = roomCode; }, [roomCode]);
@@ -263,7 +267,7 @@ export default function BeatSyncRoom() {
       case 'room-closed':
         setError('The Host closed this room.');
         setStatus('Room closed.');
-        closeSession(false);
+        closeSessionRef.current(false);
         break;
       case 'peers-updated':
         updatePeers(message.peers);
@@ -282,23 +286,40 @@ export default function BeatSyncRoom() {
       case 'tracks-updated':
         if (Array.isArray(message.tracks)) {
           const next = message.tracks as Track[];
+          const nextIds = new Set(next.map((track) => track.id));
+          for (const id of buffersRef.current.keys()) if (!nextIds.has(id)) buffersRef.current.delete(id);
+          setLoadedTrackIds((current) => current.filter((id) => nextIds.has(id)));
           setTracks(next);
+          if (!nextIds.has(selectedTrackId)) setSelectedTrackId(next[0]?.id ?? '');
           for (const track of next) void loadTrackRef.current(track);
         }
         break;
       case 'track-readiness': {
-        const id = String(message.trackId ?? '');
         const list = Array.isArray(message.peers) ? message.peers as Peer[] : [];
-        const ready = list.filter((peer) => peer.readyTrackIds.includes(id)).length;
-        setTrackReadyPeers((current) => ({ ...current, [id]: ready }));
         updatePeers(list);
         break;
       }
+      case 'ntp-response': {
+        const sample = makeClockSample(Number(message.t0), Number(message.t1), Number(message.t2), Date.now());
+        if (!sample) break;
+        ntpSamplesRef.current.push(sample);
+        if (ntpSamplesRef.current.length > 120) ntpSamplesRef.current.shift();
+        const fit = estimateClock(ntpSamplesRef.current, Date.now());
+        setClockFit(fit);
+        const stable = Boolean(fit && fit.samplesSeen >= 32 && fit.samplesUsed >= 8 &&
+          fit.selectedSpanMs >= 2500 && fit.residualMs <= 3.0);
+        setClockReady(stable);
+        if (fit) {
+          try { send('ntp-quality', { rttMs: fit.rttMedianMs, offsetMs: fit.offsetMs }); }
+          catch { /* socket may be closing */ }
+        }
+        break;
+      }
       case 'schedule-play':
-        void scheduleLocalPlay(message);
+        scheduleLocalPlayRef.current(message);
         break;
       case 'schedule-pause':
-        scheduleLocalPause(message);
+        scheduleLocalPauseRef.current(message);
         break;
       case 'track-selected':
         setSelectedTrackId(String(message.trackId ?? ''));
@@ -354,15 +375,14 @@ export default function BeatSyncRoom() {
       default:
         break;
     }
-  }, [closeSession, scheduleLocalPause, scheduleLocalPlay, updatePeers, updateSnapshot]);
+  }, [send, updatePeers, updateSnapshot]);
 
-  const loadTrackRef = useRef<(track: Track) => Promise<void>>(async () => undefined);
-  const scheduleLocalPlay = useCallback(async (message: Record<string, unknown>) => {
+  const scheduleLocalPlay = useCallback((message: Record<string, unknown>) => {
     const trackId = String(message.trackId ?? '');
     const buffer = buffersRef.current.get(trackId);
     if (!buffer) {
       const track = tracksRef.current.find((item) => item.id === trackId);
-      if (track) await loadTrackRef.current(track);
+      if (track) void loadTrackRef.current(track);
       if (!buffersRef.current.has(trackId)) {
         setError('The selected track is not decoded on this device yet.');
         return;
@@ -385,10 +405,12 @@ export default function BeatSyncRoom() {
     source.onended = () => {
       if (sourceRef.current !== source) return;
       sourceRef.current = null;
-      const nextState: Playback = {
-        status: 'paused', trackId, trackPositionSeconds: decoded.duration, serverTimeToExecute: Date.now(),
-      };
-      setPlayback(nextState);
+      const elapsed = Math.max(0, performance.now() - playStartedAtPerfRef.current) / 1000;
+      const reachedEnd = playStartedAtOffsetRef.current + elapsed >= decoded.duration - 0.15;
+      if (playbackRef.current.status === 'playing' && playbackRef.current.trackId === trackId && reachedEnd) {
+        setPlayback({ status: 'paused', trackId, trackPositionSeconds: decoded.duration, serverTimeToExecute: Date.now() });
+        setCurrentTime(decoded.duration);
+      }
     };
     sourceRef.current = source;
     source.start(targetTime, offset);
@@ -402,6 +424,8 @@ export default function BeatSyncRoom() {
     setPlayback({ status: 'playing', trackId, trackPositionSeconds: offset, serverTimeToExecute: targetServerTime });
     setStatus('Scheduled local audio-buffer playback for the shared server timestamp.');
   }, []);
+  useEffect(() => { scheduleLocalPlayRef.current = scheduleLocalPlay; }, [scheduleLocalPlay]);
+
   const scheduleLocalPause = useCallback((message: Record<string, unknown>) => {
     const context = audioContextRef.current;
     const fit = clockFitRef.current;
@@ -419,6 +443,7 @@ export default function BeatSyncRoom() {
     setCurrentTime(position);
     setStatus('Pause scheduled against the shared server clock.');
   }, []);
+  useEffect(() => { scheduleLocalPauseRef.current = scheduleLocalPause; }, [scheduleLocalPause]);
 
   const loadTrack = useCallback(async (track: Track) => {
     if (buffersRef.current.has(track.id) || loadingRef.current.has(track.id)) return;
@@ -431,6 +456,7 @@ export default function BeatSyncRoom() {
       const data = await response.arrayBuffer();
       const buffer = await context.decodeAudioData(data);
       buffersRef.current.set(track.id, buffer);
+      setLoadedTrackIds((current) => current.includes(track.id) ? current : [...current, track.id]);
       if (track.id === selectedTrackId || !selectedTrackId) {
         setSelectedTrackId(track.id);
         setDuration(buffer.duration);
@@ -470,6 +496,17 @@ export default function BeatSyncRoom() {
     userClosedRef.current = false;
     const socket = new WebSocket(SIGNALING_URL);
     socketRef.current = socket;
+    socket.onmessage = (event) => {
+      let message: Record<string, unknown>;
+      try { message = JSON.parse(String(event.data)) as Record<string, unknown>; } catch { return; }
+      handleIncomingRef.current(message);
+    };
+    socket.onclose = () => {
+      if (!userClosedRef.current && roleRef.current !== 'idle') {
+        setStatus('Room connection lost. Buffered playback may continue until its current source ends.');
+        setError('The room connection closed. Rejoin to synchronize again.');
+      }
+    };
     await new Promise<void>((resolve, reject) => {
       const timeout = window.setTimeout(() => {
         socket.close();
@@ -478,17 +515,6 @@ export default function BeatSyncRoom() {
       socket.onopen = () => { window.clearTimeout(timeout); resolve(); };
       socket.onerror = () => { window.clearTimeout(timeout); reject(new Error('Could not connect to the room service.')); };
     });
-    socket.onmessage = (event) => {
-      let message: Record<string, unknown>;
-      try { message = JSON.parse(String(event.data)) as Record<string, unknown>; } catch { return; }
-      handleIncomingRef.current(message);
-    };
-    socket.onclose = () => {
-      if (!userClosedRef.current && roleRef.current !== 'idle') {
-        setStatus('Room connection lost. Audio already buffered on this device may continue until its current source ends.');
-        setError('The room connection closed. Rejoin the room to synchronize again.');
-      }
-    };
     return socket;
   }, []);
 
@@ -649,6 +675,32 @@ export default function BeatSyncRoom() {
     } catch (cause) { setError(errorMessage(cause)); }
   }, []);
 
+  const addMusicResult = useCallback(async (item: Record<string, unknown>) => {
+    if (roleRef.current !== 'host' || !roomCodeRef.current || !hostTokenRef.current) {
+      setError('Only the Host can add provider tracks to the shared queue.');
+      return;
+    }
+    const trackId = Number(item.id ?? item.trackId);
+    if (!Number.isSafeInteger(trackId) || trackId <= 0) {
+      setError('This search result does not contain a valid provider track ID.');
+      return;
+    }
+    setBusy(true);
+    try {
+      const response = await fetch(SIGNALING_HTTP + '/music/add/' + roomCodeRef.current, {
+        method: 'POST',
+        headers: { authorization: 'Bearer ' + hostTokenRef.current, 'content-type': 'application/json' },
+        body: JSON.stringify({ trackId, trackName: String(item.title ?? item.name ?? ('Track ' + trackId)) }),
+      });
+      const payload = await response.json() as { track?: Track; message?: string; error?: string };
+      if (!response.ok || !payload.track) throw new Error(payload.message ?? payload.error ?? 'Could not add this provider track.');
+      setTracks((current) => current.some((track) => track.id === payload.track!.id) ? current : [...current, payload.track!]);
+      setSelectedTrackId(payload.track.id);
+      void loadTrackRef.current(payload.track);
+    } catch (cause) { setError(errorMessage(cause)); }
+    finally { setBusy(false); }
+  }, []);
+
   const searchMusic = useCallback(async () => {
     const query = searchQuery.trim();
     if (!query) return;
@@ -661,7 +713,7 @@ export default function BeatSyncRoom() {
         setSearchUnavailable(String(payload.message ?? payload.error ?? 'Music search is unavailable.'));
         setSearchResults([]);
       } else {
-        const value = Array.isArray(payload) ? payload : Array.isArray(payload.results) ? payload.results : Array.isArray(payload.tracks) ? payload.tracks : [];
+        const value = Array.isArray(payload) ? payload : Array.isArray(payload.results) ? payload.results : Array.isArray(payload.tracks) ? payload.tracks : Array.isArray(payload.data) ? payload.data : [];
         setSearchResults(value as Array<Record<string, unknown>>);
       }
     } catch (cause) { setSearchUnavailable(errorMessage(cause)); }
@@ -701,12 +753,12 @@ export default function BeatSyncRoom() {
     setClockFit(null);
     setClockReady(false);
     setLoadingTrackIds([]);
-    setTrackReadyPeers({});
     setStatus('Disconnected.');
     setError('');
   }, []);
+  useEffect(() => { closeSessionRef.current = closeSession; }, [closeSession]);
 
-  const movePosition = useCallback((event: React.PointerEvent<HTMLDivElement>) => {
+  const movePosition = useCallback((event: ReactPointerEvent<HTMLDivElement>) => {
     if (event.type === 'pointermove' && event.buttons !== 1) return;
     const rect = event.currentTarget.getBoundingClientRect();
     if (rect.width <= 0 || rect.height <= 0) return;
@@ -716,7 +768,7 @@ export default function BeatSyncRoom() {
     try { send('set-position', { x, y }); } catch { /* disconnected */ }
   }, [send]);
 
-  const moveListener = useCallback((event: React.PointerEvent<HTMLDivElement>) => {
+  const moveListener = useCallback((event: ReactPointerEvent<HTMLDivElement>) => {
     if (event.type === 'pointermove' && event.buttons !== 1) return;
     const rect = event.currentTarget.getBoundingClientRect();
     if (rect.width <= 0 || rect.height <= 0) return;
@@ -900,7 +952,7 @@ export default function BeatSyncRoom() {
                   </div>
                   <div className="bs-progress">
                     <span>{formatTime(currentTime)}</span>
-                    <input type="range" min="0" max={Math.max(1, duration)} step="0.05" value={Math.min(currentTime, duration || 0)} disabled={!selectedTrack || !canControl} onChange={(event) => setCurrentTime(Number(event.target.value))} onPointerUp={(event) => { const value = Number((event.target as HTMLInputElement).value); if (playback.status === 'playing' && selectedTrack) void playTrack(selectedTrack.id, value); else if (selectedTrack) void request('seek-paused', { trackId: selectedTrack.id, trackPositionSeconds: value }).catch((cause) => setError(errorMessage(cause))); }} />
+                    <input type="range" min="0" max={Math.max(1, duration)} step="0.05" value={Math.min(currentTime, duration || 0)} disabled={!selectedTrack || !canControl} onChange={(event) => setCurrentTime(Number(event.target.value))} onPointerUp={(event) => { const value = Number((event.target as HTMLInputElement).value); if (!selectedTrack) return; if (playback.status === 'playing') void playTrack(selectedTrack.id, value); else void request('seek-paused', { trackId: selectedTrack.id, trackPositionSeconds: value }).catch((cause) => setError(errorMessage(cause))); }} />
                     <span>{formatTime(duration)}</span>
                   </div>
                   <div className="bs-playback-options">
@@ -923,7 +975,7 @@ export default function BeatSyncRoom() {
                             <span>{String(index + 1).padStart(2, '0')}</span><strong>{track.name}</strong><small>{formatBytes(track.size)} · {ready}/{peers.length} devices ready</small>
                           </button>
                           <span className={ownReady ? 'bs-track-state is-ready' : 'bs-track-state'}>{ownReady ? 'READY' : loading ? 'LOADING' : 'WAITING'}</span>
-                          {role === 'host' && <button className="button button-quiet" onClick={() => { const next = tracks.filter((item) => item.id !== track.id); void request('reorder-tracks', { trackIds: next.map((item) => item.id) }).catch((cause) => setError(errorMessage(cause))); }}>Remove</button>}
+                          {role === 'host' && <button className="button button-quiet" onClick={() => { void request('remove-track', { trackId: track.id }).catch((cause) => setError(errorMessage(cause))); }}>Remove</button>}
                         </div>;
                       })}
                     </div>
@@ -986,7 +1038,7 @@ export default function BeatSyncRoom() {
                   <div className="browser-section-title"><span>MUSIC SEARCH</span><h2>Search a configured provider.</h2><p>Provider search is optional; configure PROVIDER_URL on the room service to enable it.</p></div>
                   <div className="bs-search"><input className="browser-text-input" value={searchQuery} onChange={(event) => setSearchQuery(event.target.value)} placeholder="Search title or artist" /><button className="button button-secondary" disabled={searchBusy || !searchQuery.trim()} onClick={() => void searchMusic()}>{searchBusy ? 'Searching…' : 'Search'}</button></div>
                   {searchUnavailable && <p className="browser-inline-note">{searchUnavailable}</p>}
-                  {searchResults.map((item, index) => <div className="bs-search-result" key={String(item.id ?? index)}><span><strong>{String(item.title ?? item.name ?? 'Track')}</strong><small>{String(item.artist ?? item.artists ?? '')}</small></span><button className="button button-quiet" disabled>Provider streaming requires configuration</button></div>)}
+                  {searchResults.map((item, index) => <div className="bs-search-result" key={String(item.id ?? index)}><span><strong>{String(item.title ?? item.name ?? 'Track')}</strong><small>{String(item.artist ?? item.artists ?? '')}</small></span><button className="button button-quiet" disabled={role !== 'host' || busy} onClick={() => void addMusicResult(item)}>Add to queue</button></div>)}
                 </div>
 
                 <div className="browser-room-section">
