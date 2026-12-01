@@ -36,7 +36,7 @@ jobs:
   publish-android:
     name: Build and publish Android ${{ inputs.release_channel || 'preview' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - name: Check out release source
         uses: actions/checkout@v4
@@ -106,13 +106,37 @@ jobs:
           cache: pip
           cache-dependency-path: backend/pyproject.toml
 
-      - name: Install backend test dependencies
-        run: python -m pip install -e "backend[test]"
+      - name: Install backend test and audit dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install pip-audit
+          python -m pip install -e "backend[test]"
+
+      - name: Audit resolved Python dependencies
+        run: pip-audit --local
 
       - name: Run backend API tests
         working-directory: backend
         run: python -m pytest
 
+      - name: Set up Node.js for frontend validation
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install frontend dependencies
+        working-directory: frontend
+        run: npm ci --no-audit --no-fund
+
+      - name: Audit frontend dependencies
+        working-directory: frontend
+        run: npm audit --audit-level=moderate
+
+      - name: Type-check and build frontend
+        working-directory: frontend
+        run: npm run build
 
       - name: Install Android SDK
         run: |
@@ -181,7 +205,7 @@ jobs:
           ORG_GRADLE_PROJECT_previewStorePassword: ${{ secrets.SYNCINIT_PREVIEW_KEYSTORE_PASSWORD }}
           ORG_GRADLE_PROJECT_previewKeyPassword: ${{ secrets.SYNCINIT_PREVIEW_KEYSTORE_PASSWORD }}
           ORG_GRADLE_PROJECT_previewKeyAlias: syncinit-preview
-        run: gradle -p android :app:testDebugUnitTest :app:assembleDebug :backend:check --stacktrace
+        run: gradle --no-daemon --console=plain --no-build-cache --refresh-dependencies -p android clean :app:testDebugUnitTest :app:assembleDebug :backend:check --stacktrace
 
       - name: Verify stable APK signature
         if: steps.release.outputs.channel == 'stable'
