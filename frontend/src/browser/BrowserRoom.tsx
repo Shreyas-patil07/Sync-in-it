@@ -508,6 +508,12 @@ export default function BrowserRoom() {
     if (!stream || hostPeersRef.current.has(peerId)) return;
 
     const pc = new RTCPeerConnection({ iceServers: ICE_SERVERS });
+    const slot = hostPeersRef.current.size;
+    const angle = (slot / 8) * Math.PI * 2 - Math.PI / 2;
+    const position = {
+      x: 50 + 36 * Math.cos(angle),
+      y: 50 + 36 * Math.sin(angle),
+    };
     const peer: HostPeer = {
       id: peerId,
       pc,
@@ -518,6 +524,9 @@ export default function BrowserRoom() {
       statsTimer: null,
       lastBytes: 0,
       lastStatsAt: 0,
+      position,
+      trim: 1,
+      volume: 1,
     };
     hostPeersRef.current.set(peerId, peer);
     setHostPeers((current) => [...current.filter((item) => item.id !== peerId), peerView(peer)]);
@@ -544,7 +553,11 @@ export default function BrowserRoom() {
 
     const channel = pc.createDataChannel('sync-control', { ordered: true });
     peer.channel = channel;
-    channel.onopen = () => patchHostPeer(peerId, { channel: 'open' });
+    channel.onopen = () => {
+      patchHostPeer(peerId, { channel: 'open' });
+      applyPeerVolume(peer);
+      sendJson(channel, { type: 'set-low-pass', frequency: lowPassFrequency });
+    };
     channel.onclose = () => patchHostPeer(peerId, { channel: 'closed', ready: false });
     channel.onmessage = (event) => handleHostDataMessage(peer, String(event.data));
 
@@ -585,7 +598,7 @@ export default function BrowserRoom() {
         // Stats are diagnostic. A failed poll must not interrupt media.
       }
     }, 1000);
-  }, [closeHostPeer, handleHostDataMessage, patchHostPeer, sampleStats, sendSignal]);
+  }, [applyPeerVolume, closeHostPeer, handleHostDataMessage, lowPassFrequency, patchHostPeer, sampleStats, sendSignal]);
 
   const handleSpeakerDataMessage = useCallback((speaker: SpeakerPeer, raw: string) => {
     const message = parseMessage(raw);
