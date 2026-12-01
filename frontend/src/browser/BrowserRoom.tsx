@@ -21,6 +21,7 @@ interface PeerView {
   position: { x: number; y: number };
   trim: number;
   volume: number;
+  nudgeMs: number;
 }
 
 interface ChatMessage {
@@ -48,6 +49,7 @@ interface HostPeer {
   position: { x: number; y: number };
   trim: number;
   volume: number;
+  nudgeMs: number;
 }
 
 interface SpeakerPeer {
@@ -61,6 +63,7 @@ interface SpeakerPeer {
   lowPass: BiquadFilterNode | null;
   volume: number;
   lowPassFrequency: number;
+  nudgeMs: number;
   source: MediaStreamAudioSourceNode | null;
   samples: ClockProbeSample[];
   stableStreak: number;
@@ -155,6 +158,7 @@ function peerView(peer: HostPeer): PeerView {
     position: peer.position,
     trim: peer.trim,
     volume: peer.volume,
+    nudgeMs: peer.nudgeMs,
   };
 }
 
@@ -535,6 +539,7 @@ export default function BrowserRoom() {
       position,
       trim: 1,
       volume: 1,
+      nudgeMs: 0,
     };
     hostPeersRef.current.set(peerId, peer);
     setHostPeers((current) => [...current.filter((item) => item.id !== peerId), peerView(peer)]);
@@ -624,6 +629,11 @@ export default function BrowserRoom() {
       return;
     }
 
+    if (message.type === 'set-nudge') {
+      speaker.nudgeMs = Math.max(-500, Math.min(500, numberValue(message.nudgeMs)));
+      return;
+    }
+
     if (message.type === 'clock-pong') {
       const t4 = performance.now();
       const sample = makeClockSample(
@@ -658,7 +668,7 @@ export default function BrowserRoom() {
     if (message.type === 'start-at') {
       const hostStartAtMs = numberValue(message.hostStartAtMs);
       if (!speaker.clock || !speaker.gain || speaker.context.state === 'closed') return;
-      const localStartAtMs = hostStartAtMs - speaker.clock.offsetMs;
+      const localStartAtMs = hostStartAtMs - speaker.clock.offsetMs + speaker.nudgeMs;
       const deltaMs = localStartAtMs - performance.now();
       const context = speaker.context;
       const output = typeof context.getOutputTimestamp === 'function'
@@ -741,6 +751,7 @@ export default function BrowserRoom() {
       lowPass: null,
       volume: 1,
       lowPassFrequency: 20_000,
+      nudgeMs: 0,
       source: null,
       samples: [],
       stableStreak: 0,
@@ -1331,6 +1342,27 @@ export default function BrowserRoom() {
                                 activePeer.trim = Number(event.target.value) / 100;
                                 applyPeerVolume(activePeer);
                               }
+                            }}
+                          />
+                        </label>
+                        <label className="browser-peer-volume">
+                          <span>Timing nudge {peer.nudgeMs > 0 ? '+' : ''}{peer.nudgeMs} ms</span>
+                          <input
+                            type="range"
+                            min="-250"
+                            max="250"
+                            step="1"
+                            value={peer.nudgeMs}
+                            aria-label={`Speaker ${hostPeers.findIndex((item) => item.id === peer.id) + 1} timing nudge`}
+                            onChange={(event) => {
+                              const activePeer = hostPeersRef.current.get(peer.id);
+                              if (!activePeer) return;
+                              activePeer.nudgeMs = Number(event.target.value);
+                              if (activePeer.channel) sendJson(activePeer.channel, {
+                                type: 'set-nudge',
+                                nudgeMs: activePeer.nudgeMs,
+                              });
+                              patchHostPeer(peer.id, { nudgeMs: activePeer.nudgeMs });
                             }}
                           />
                         </label>
