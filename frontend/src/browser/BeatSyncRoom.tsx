@@ -768,16 +768,6 @@ export default function BeatSyncRoom() {
     try { send('set-position', { x, y }); } catch { /* disconnected */ }
   }, [send]);
 
-  const moveListener = useCallback((event: ReactPointerEvent<HTMLDivElement>) => {
-    if (event.type === 'pointermove' && event.buttons !== 1) return;
-    const rect = event.currentTarget.getBoundingClientRect();
-    if (rect.width <= 0 || rect.height <= 0) return;
-    const x = Math.round(Math.max(0, Math.min(100, ((event.clientX - rect.left) / rect.width) * 100)));
-    const y = Math.round(Math.max(0, Math.min(100, ((event.clientY - rect.top) / rect.height) * 100)));
-    setListenerPosition({ x, y });
-    try { send('set-listener-position', { x, y }); } catch { /* disconnected */ }
-  }, [send]);
-
   const applyNudge = useCallback((value: number) => {
     const next = Math.max(-500, Math.min(500, value));
     setNudgeMs(next);
