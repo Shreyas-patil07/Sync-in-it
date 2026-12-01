@@ -911,6 +911,18 @@ export default function BrowserRoom() {
         setStatus('Room closed.');
         stopSession(false);
         break;
+      case 'chat-message': {
+        const peerId = String(message.peerId ?? '');
+        const body = String(message.message ?? '').slice(0, 500);
+        const sentAt = numberValue(message.sentAt) || Date.now();
+        if (body) {
+          setChatMessages((current) => [
+            ...current.slice(-49),
+            { peerId, message: body, sentAt },
+          ]);
+        }
+        break;
+      }
       case 'signal': {
         const peerId = String(message.fromPeerId ?? '');
         const payload = message.payload as SignalPayload | undefined;
@@ -1045,6 +1057,42 @@ export default function BrowserRoom() {
     setStatus('Output muted on connected Speakers.');
   }
 
+  function sendChatMessage() {
+    const body = chatDraft.trim().slice(0, 500);
+    const socket = socketRef.current;
+    if (!body || socket?.readyState !== WebSocket.OPEN) return;
+    socket.send(JSON.stringify({ type: 'chat-message', message: body }));
+    setChatDraft('');
+  }
+
+  const roomChat = (
+    <div className="browser-chat-panel">
+      <div className="browser-chat-heading">
+        <span>ROOM CHAT</span>
+        <small>{chatMessages.length} messages</small>
+      </div>
+      <div className="browser-chat-messages" aria-live="polite">
+        {chatMessages.length === 0 && <p className="browser-chat-empty">Messages from this room will appear here.</p>}
+        {chatMessages.map((item, index) => (
+          <article className="browser-chat-message" key={`${item.sentAt}-${item.peerId}-${index}`}>
+            <div><b>{item.peerId.slice(0, 8)}</b><time>{new Date(item.sentAt).toLocaleTimeString()}</time></div>
+            <p>{item.message}</p>
+          </article>
+        ))}
+      </div>
+      <form className="browser-chat-form" onSubmit={(event) => { event.preventDefault(); sendChatMessage(); }}>
+        <input
+          aria-label="Room message"
+          maxLength={500}
+          placeholder="Message this room…"
+          value={chatDraft}
+          onChange={(event) => setChatDraft(event.target.value)}
+        />
+        <button className="button button-secondary" type="submit" disabled={!chatDraft.trim()}>Send</button>
+      </form>
+    </div>
+  );
+
   const joinDisabled = busy || !joinCode.trim();
   const serverUrl = signalingUrl();
 
@@ -1159,6 +1207,7 @@ export default function BrowserRoom() {
                     </article>
                   ))}
                 </div>
+                {roomChat}
                 <div className="browser-room-actions">
                   <button className="button button-primary" disabled={!allHostPeersReady || scheduled} onClick={() => void startGroup()}>
                     {scheduled ? 'Start scheduled' : 'Schedule group output'} <span aria-hidden="true">→</span>
@@ -1194,6 +1243,7 @@ export default function BrowserRoom() {
                   <span className={speakerState?.ready ? 'browser-readiness-dot is-ready' : 'browser-readiness-dot'} />
                   <p>{speakerState?.ready ? 'Ready. Waiting for the Host’s scheduled output release.' : 'Acquiring the Host clock and waiting for live RTP audio packets.'}</p>
                 </div>
+                {roomChat}
                 <button className="button button-quiet" onClick={() => stopSession()}>Leave room</button>
               </div>
             )}
