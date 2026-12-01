@@ -8,7 +8,7 @@ version = "0.1.0"
 description = "LAN-local session and device coordination API for Sync In It"
 requires-python = ">=3.11"
 dependencies = [
-  "fastapi>=0.115,<1.0",
+  "fastapi>=0.163.2,<1.0",
   "uvicorn[standard]>=0.30,<1.0",
   "livekit>=1.2.1,<2.0",
   "livekit-api>=1.2.2,<2.0",
