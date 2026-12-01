@@ -190,6 +190,9 @@ export default function BrowserRoom() {
   const [lowPassFrequency, setLowPassFrequency] = useState(20_000);
   const [chatMessages, setChatMessages] = useState<ChatMessage[]>([]);
   const [chatDraft, setChatDraft] = useState('');
+  const [metronomeEnabled, setMetronomeEnabled] = useState(false);
+  const [metronomeBpm, setMetronomeBpm] = useState(120);
+  const [metronomeBeatsPerBar, setMetronomeBeatsPerBar] = useState(4);
 
   const roleRef = useRef<Role>('idle');
   const socketRef = useRef<WebSocket | null>(null);
@@ -198,7 +201,13 @@ export default function BrowserRoom() {
   const hostStreamRef = useRef<MediaStream | null>(null);
   const hostAudioContextRef = useRef<AudioContext | null>(null);
   const hostElementSourceRef = useRef<MediaElementAudioSourceNode | null>(null);
+  const hostInputStreamRef = useRef<MediaStream | null>(null);
+  const hostInputSourceRef = useRef<MediaStreamAudioSourceNode | null>(null);
+  const hostMixGainRef = useRef<GainNode | null>(null);
   const hostDestinationRef = useRef<MediaStreamAudioDestinationNode | null>(null);
+  const hostMetronomeTimerRef = useRef<number | null>(null);
+  const hostMetronomeNextBeatRef = useRef(0);
+  const hostMetronomeBeatRef = useRef(0);
   const hostAudioRef = useRef<HTMLAudioElement>(null);
   const speakerContextRef = useRef<AudioContext | null>(null);
   const fileUrlRef = useRef('');
@@ -307,11 +316,20 @@ export default function BrowserRoom() {
       speakerContextRef.current = null;
     }
 
+    if (hostMetronomeTimerRef.current !== null) {
+      window.clearInterval(hostMetronomeTimerRef.current);
+      hostMetronomeTimerRef.current = null;
+    }
+    setMetronomeEnabled(false);
     hostStreamRef.current?.getTracks().forEach((track) => track.stop());
     hostStreamRef.current = null;
+    hostInputSourceRef.current?.disconnect();
+    hostInputSourceRef.current = null;
+    hostInputStreamRef.current?.getTracks().forEach((track) => track.stop());
+    hostInputStreamRef.current = null;
     if (hostAudioRef.current) hostAudioRef.current.pause();
     if (hostDestinationRef.current) {
-      hostElementSourceRef.current?.disconnect(hostDestinationRef.current);
+      hostMixGainRef.current?.disconnect(hostDestinationRef.current);
       hostDestinationRef.current.stream.getTracks().forEach((track) => track.stop());
     }
     hostDestinationRef.current = null;
@@ -353,7 +371,13 @@ export default function BrowserRoom() {
       void speakerContextRef.current.close();
       speakerContextRef.current = null;
     }
+    if (hostMetronomeTimerRef.current !== null) window.clearInterval(hostMetronomeTimerRef.current);
     hostStreamRef.current?.getTracks().forEach((track) => track.stop());
+    hostInputSourceRef.current?.disconnect();
+    hostInputStreamRef.current?.getTracks().forEach((track) => track.stop());
+    if (hostDestinationRef.current) {
+      hostDestinationRef.current.stream.getTracks().forEach((track) => track.stop());
+    }
     if (hostAudioRef.current) hostAudioRef.current.pause();
     hostAudioContextRef.current?.close().catch(() => undefined);
   }, []);
@@ -401,11 +425,13 @@ export default function BrowserRoom() {
   }, []);
 
   const createHostStream = useCallback(async (): Promise<MediaStream> => {
+    let inputStream: MediaStream | null = null;
+
     if (sourceMode === 'microphone') {
       if (!navigator.mediaDevices?.getUserMedia) {
         throw new Error('Microphone capture requires a secure HTTPS page and a supported browser.');
       }
-      return navigator.mediaDevices.getUserMedia({
+      inputStream = await navigator.mediaDevices.getUserMedia({
         audio: {
           echoCancellation: false,
           noiseSuppression: false,
@@ -413,9 +439,8 @@ export default function BrowserRoom() {
         },
         video: false,
       });
-    }
-
-    if (sourceMode === 'tab') {
+      hostInputStreamRef.current = inputStream;
+    } else if (sourceMode === 'tab') {
       if (!navigator.mediaDevices?.getDisplayMedia) {
         throw new Error('Tab-audio capture is not supported by this browser.');
       }
@@ -429,10 +454,9 @@ export default function BrowserRoom() {
         captured.getTracks().forEach((track) => track.stop());
         throw new Error('No tab audio was captured. Share a browser tab and enable its audio-sharing option.');
       }
-      return new MediaStream(audioTracks);
-    }
-
-    if (!audioFile || !fileUrl || !hostAudioRef.current) {
+      inputStream = new MediaStream(audioTracks);
+      hostInputStreamRef.current = inputStream;
+    } else if (!audioFile || !fileUrl || !hostAudioRef.current) {
       throw new Error('Choose an audio file before starting the Host.');
     }
 
@@ -440,26 +464,104 @@ export default function BrowserRoom() {
     hostAudioContextRef.current = context;
     await context.resume();
 
-    const audio = hostAudioRef.current;
-    if (audio.src !== fileUrl) audio.src = fileUrl;
-    audio.loop = repeatEnabled;
-
-    if (!hostElementSourceRef.current) {
-      hostElementSourceRef.current = context.createMediaElementSource(audio);
-      hostElementSourceRef.current.connect(context.destination);
+    let mix = hostMixGainRef.current;
+    if (!mix) {
+      mix = context.createGain();
+      mix.connect(context.destination);
+      hostMixGainRef.current = mix;
     }
+
     if (hostDestinationRef.current) {
-      hostElementSourceRef.current.disconnect(hostDestinationRef.current);
+      mix.disconnect(hostDestinationRef.current);
       hostDestinationRef.current.stream.getTracks().forEach((track) => track.stop());
     }
-
     const destination = context.createMediaStreamDestination();
-    hostElementSourceRef.current.connect(destination);
+    mix.connect(destination);
     hostDestinationRef.current = destination;
 
-    await audio.play();
+    if (sourceMode === 'file') {
+      const audio = hostAudioRef.current;
+      if (!audio) throw new Error('The Host audio player is unavailable.');
+      if (audio.src !== fileUrl) audio.src = fileUrl;
+      audio.loop = repeatEnabled;
+
+      if (!hostElementSourceRef.current) {
+        hostElementSourceRef.current = context.createMediaElementSource(audio);
+      } else {
+        hostElementSourceRef.current.disconnect();
+      }
+      hostElementSourceRef.current.connect(mix);
+      await audio.play();
+    } else if (inputStream) {
+      const source = context.createMediaStreamSource(inputStream);
+      source.connect(mix);
+      hostInputSourceRef.current = source;
+    }
+
     return destination.stream;
   }, [audioFile, fileUrl, repeatEnabled, sourceMode]);
+
+  const scheduleMetronomeAhead = useCallback(() => {
+    const context = hostAudioContextRef.current;
+    const output = hostMixGainRef.current;
+    if (!metronomeEnabled || !context || context.state === 'closed' || !output) return;
+
+    const beatLength = 60 / metronomeBpm;
+    const now = context.currentTime;
+    let nextBeat = hostMetronomeNextBeatRef.current;
+    if (nextBeat < now - beatLength) {
+      nextBeat = now + 0.02;
+      hostMetronomeBeatRef.current = 0;
+    }
+
+    while (nextBeat < now + 0.14) {
+      const accent = hostMetronomeBeatRef.current === 0;
+      const oscillator = context.createOscillator();
+      const envelope = context.createGain();
+      oscillator.type = 'sine';
+      oscillator.frequency.value = accent ? 1320 : 880;
+      envelope.gain.setValueAtTime(0.0001, nextBeat);
+      envelope.gain.exponentialRampToValueAtTime(accent ? 0.24 : 0.14, nextBeat + 0.004);
+      envelope.gain.exponentialRampToValueAtTime(0.0001, nextBeat + 0.055);
+      oscillator.connect(envelope);
+      envelope.connect(output);
+      oscillator.onended = () => {
+        oscillator.disconnect();
+        envelope.disconnect();
+      };
+      oscillator.start(nextBeat);
+      oscillator.stop(nextBeat + 0.06);
+      nextBeat += beatLength;
+      hostMetronomeBeatRef.current =
+        (hostMetronomeBeatRef.current + 1) % metronomeBeatsPerBar;
+    }
+    hostMetronomeNextBeatRef.current = nextBeat;
+  }, [metronomeBeatsPerBar, metronomeBpm, metronomeEnabled]);
+
+  useEffect(() => {
+    if (role !== 'host' || !metronomeEnabled) {
+      if (hostMetronomeTimerRef.current !== null) {
+        window.clearInterval(hostMetronomeTimerRef.current);
+        hostMetronomeTimerRef.current = null;
+      }
+      return;
+    }
+
+    const context = hostAudioContextRef.current;
+    if (!context || context.state === 'closed' || !hostMixGainRef.current) return;
+
+    hostMetronomeNextBeatRef.current = context.currentTime + 0.05;
+    hostMetronomeBeatRef.current = 0;
+    scheduleMetronomeAhead();
+    hostMetronomeTimerRef.current = window.setInterval(scheduleMetronomeAhead, 25);
+
+    return () => {
+      if (hostMetronomeTimerRef.current !== null) {
+        window.clearInterval(hostMetronomeTimerRef.current);
+        hostMetronomeTimerRef.current = null;
+      }
+    };
+  }, [metronomeEnabled, role, scheduleMetronomeAhead]);
 
   const sampleStats = useCallback(async (pc: RTCPeerConnection, previous: {
     lastBytes: number;
@@ -1025,6 +1127,15 @@ export default function BrowserRoom() {
     } catch (cause) {
       hostStreamRef.current?.getTracks().forEach((track) => track.stop());
       hostStreamRef.current = null;
+      hostInputSourceRef.current?.disconnect();
+      hostInputSourceRef.current = null;
+      hostInputStreamRef.current?.getTracks().forEach((track) => track.stop());
+      hostInputStreamRef.current = null;
+      if (hostDestinationRef.current) {
+        hostMixGainRef.current?.disconnect(hostDestinationRef.current);
+        hostDestinationRef.current.stream.getTracks().forEach((track) => track.stop());
+        hostDestinationRef.current = null;
+      }
       setError(cause instanceof Error ? cause.message : 'Could not start the Host.');
       setStatus('Host setup failed.');
     } finally {
@@ -1289,6 +1400,47 @@ export default function BrowserRoom() {
                   <button className="button button-secondary" onClick={() => void navigator.clipboard?.writeText(roomCode)}>Copy code</button>
                 </div>
                 <p className="browser-inline-note">The audio source is live. Speakers connect independently; their WebRTC jitter buffers are managed by the browser.</p>
+                <section className="browser-metronome-panel" aria-label="Synchronized metronome controls">
+                  <div className="browser-metronome-heading">
+                    <div>
+                      <span>SYNC METRONOME</span>
+                      <p>Generated clicks are mixed into the Host audio stream and heard by every connected Speaker.</p>
+                    </div>
+                    <label className="browser-metronome-toggle">
+                      <input
+                        type="checkbox"
+                        checked={metronomeEnabled}
+                        onChange={(event) => setMetronomeEnabled(event.target.checked)}
+                      />
+                      <span>{metronomeEnabled ? 'Enabled' : 'Disabled'}</span>
+                    </label>
+                  </div>
+                  <div className="browser-metronome-settings">
+                    <label>
+                      Tempo <b>{metronomeBpm} BPM</b>
+                      <input
+                        type="range"
+                        min="40"
+                        max="240"
+                        step="1"
+                        value={metronomeBpm}
+                        onChange={(event) => setMetronomeBpm(Number(event.target.value))}
+                      />
+                    </label>
+                    <label>
+                      Beats per bar <b>{metronomeBeatsPerBar}</b>
+                      <input
+                        type="range"
+                        min="2"
+                        max="8"
+                        step="1"
+                        value={metronomeBeatsPerBar}
+                        onChange={(event) => setMetronomeBeatsPerBar(Number(event.target.value))}
+                      />
+                    </label>
+                  </div>
+                  <small>The accent marks beat 1. Tempo changes take effect on the next scheduler cycle; the click is part of the shared media mix, not a separate signaling message.</small>
+                </section>
                 <section className="browser-spatial-panel" aria-label="Spatial audio controls">
                   <div className="browser-spatial-heading">
                     <div><span>SPATIAL AUDIO</span><p>Move the virtual listening point to change each Speaker’s relative gain.</p></div>
