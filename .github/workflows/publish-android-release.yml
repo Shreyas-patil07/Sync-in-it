@@ -113,7 +113,7 @@ jobs:
           python -m pip install -e "backend[test]"
 
       - name: Audit resolved Python dependencies
-        run: pip-audit --local
+        run: pip-audit --local --skip-editable
 
       - name: Run backend API tests
         working-directory: backend
