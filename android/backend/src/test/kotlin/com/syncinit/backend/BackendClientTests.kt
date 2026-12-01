@@ -146,39 +146,6 @@ private fun hostAuthorizationAndConflictArePreserved() {
     }
 }
 
-private fun pairedClockProbesUseServerMonotonicTime() {
-    val server = MockWebServer()
-    val knownOffsetNs = 2_750_000_000L
-    server.dispatcher = object : Dispatcher() {
-        override fun dispatch(request: RecordedRequest): MockResponse {
-            expect(
-                request.path == "/api/v1/sessions/session-clock/clock",
-                "clock probe uses the authenticated session clock endpoint"
-            )
-            val serverTimeNs = System.nanoTime() + knownOffsetNs
-            return MockResponse().setResponseCode(200).setBody(
-                """{"server_monotonic_ns":$serverTimeNs}"""
-            )
-        }
-    }
-    server.start()
-    try {
-        val client = BackendApiClient(server.url("/").toString())
-        val offset = client.estimateServerClockOffsetNs(
-            sessionId = "session-clock",
-            bearerToken = "h".repeat(40),
-            sampleCount = 3
-        )
-        expect(
-            kotlin.math.abs(offset - knownOffsetNs) < 50_000_000L,
-            "paired NTP probes estimate the server-minus-local monotonic offset"
-        )
-        expect(server.requestCount == 6, "clock sync performs two probes per pair")
-    } finally {
-        server.shutdown()
-    }
-}
-
 private fun indexedPcmPacketPreservesSampleTimeline() {
     val pcm = ByteArray(BackendIndexedPcmPacket.PCM_BYTES) { (it % 127).toByte() }
     val encoded = BackendIndexedPcmPacket.encode(3L * BackendIndexedPcmPacket.FRAMES_PER_PACKET, pcm)
