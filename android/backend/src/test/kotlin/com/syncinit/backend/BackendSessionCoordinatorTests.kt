@@ -26,10 +26,15 @@ fun runBackendSessionCoordinatorTests() {
 private fun hostCoordinatorForwardsAuthenticatedSnapshot() {
     val server = MockWebServer()
     server.start()
+    val serverClosed = CountDownLatch(1)
     val authenticated = CountDownLatch(1)
     val snapshot = CountDownLatch(1)
     val state = AtomicReference(BackendConnectionState.STOPPED)
     val serverListener = object : WebSocketListener() {
+        override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
+            serverClosed.countDown()
+        }
+
         override fun onMessage(webSocket: WebSocket, text: String) {
             val message = JsonParser.parseString(text).asJsonObject
             if (message.get("type")?.asString == "authenticate") {
@@ -69,6 +74,10 @@ private fun hostCoordinatorForwardsAuthenticatedSnapshot() {
         expectCoordinator(snapshot.await(3, TimeUnit.SECONDS), "host receives reconciliation snapshot after authentication")
         expectCoordinator(state.get() == BackendConnectionState.CONNECTED, "host coordinator reports connected")
         coordinator.close()
+        expectCoordinator(
+            serverClosed.await(3, TimeUnit.SECONDS),
+            "MockWebServer completes the WebSocket close handshake before shutdown"
+        )
     } finally {
         server.shutdown()
     }
@@ -78,10 +87,15 @@ private fun hostCoordinatorForwardsAuthenticatedSnapshot() {
 private fun coordinatorReconnectsAfterTransientServerClose() {
     val server = MockWebServer()
     server.start()
+    val serverClosed = CountDownLatch(2)
     val authenticationCount = java.util.concurrent.atomic.AtomicInteger(0)
     val authenticatedTwice = CountDownLatch(2)
     val snapshots = CountDownLatch(1)
     val serverListener = object : WebSocketListener() {
+        override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
+            serverClosed.countDown()
+        }
+
         override fun onMessage(webSocket: WebSocket, text: String) {
             val message = JsonParser.parseString(text).asJsonObject
             if (message.get("type")?.asString != "authenticate") return
@@ -132,6 +146,10 @@ private fun coordinatorReconnectsAfterTransientServerClose() {
         expectCoordinator(snapshots.await(3, TimeUnit.SECONDS), "reconnected host receives a fresh session snapshot")
         expectCoordinator(authenticationCount.get() == 2, "coordinator establishes exactly two authenticated connections")
         coordinator.close()
+        expectCoordinator(
+            serverClosed.await(3, TimeUnit.SECONDS),
+            "MockWebServer completes the WebSocket close handshake before shutdown"
+        )
     } finally {
         server.shutdown()
     }
@@ -140,9 +158,14 @@ private fun coordinatorReconnectsAfterTransientServerClose() {
 private fun coordinatorStopsAfterTerminalServerClose() {
     val server = MockWebServer()
     server.start()
+    val serverClosed = CountDownLatch(1)
     val failed = CountDownLatch(1)
     val authenticationCount = java.util.concurrent.atomic.AtomicInteger(0)
     val serverListener = object : WebSocketListener() {
+        override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
+            serverClosed.countDown()
+        }
+
         override fun onMessage(webSocket: WebSocket, text: String) {
             val message = JsonParser.parseString(text).asJsonObject
             if (message.get("type")?.asString != "authenticate") return
@@ -174,6 +197,10 @@ private fun coordinatorStopsAfterTerminalServerClose() {
         expectCoordinator(server.takeRequest(1500, TimeUnit.MILLISECONDS) == null, "terminal close does not trigger reconnect")
         expectCoordinator(authenticationCount.get() == 1, "terminal close is authenticated only once")
         coordinator.close()
+        expectCoordinator(
+            serverClosed.await(3, TimeUnit.SECONDS),
+            "MockWebServer completes the WebSocket close handshake before shutdown"
+        )
     } finally {
         server.shutdown()
     }
@@ -182,10 +209,15 @@ private fun coordinatorStopsAfterTerminalServerClose() {
 private fun speakerCoordinatorStaysConnectedWhenHeartbeatAcknowledgementsArrive() {
     val server = MockWebServer()
     server.start()
+    val serverClosed = CountDownLatch(1)
     val authenticated = CountDownLatch(1)
     val heartbeatAcks = CountDownLatch(4)
     val reconnectedWait = AtomicReference(false)
     val serverListener = object : WebSocketListener() {
+        override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
+            serverClosed.countDown()
+        }
+
         override fun onMessage(webSocket: WebSocket, text: String) {
             val message = JsonParser.parseString(text).asJsonObject
             when (message.get("type")?.asString) {
@@ -233,6 +265,10 @@ private fun speakerCoordinatorStaysConnectedWhenHeartbeatAcknowledgementsArrive(
             "valid heartbeat acknowledgements keep the backend connection connected beyond the timeout"
         )
         coordinator.close()
+        expectCoordinator(
+            serverClosed.await(3, TimeUnit.SECONDS),
+            "MockWebServer completes the WebSocket close handshake before shutdown"
+        )
     } finally {
         server.shutdown()
     }
@@ -241,9 +277,14 @@ private fun speakerCoordinatorStaysConnectedWhenHeartbeatAcknowledgementsArrive(
 private fun speakerCoordinatorReconnectsWhenHeartbeatAcknowledgementsStop() {
     val server = MockWebServer()
     server.start()
+    val serverClosed = CountDownLatch(1)
     val authenticated = CountDownLatch(1)
     val reconnecting = CountDownLatch(1)
     val serverListener = object : WebSocketListener() {
+        override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
+            serverClosed.countDown()
+        }
+
         override fun onMessage(webSocket: WebSocket, text: String) {
             val message = JsonParser.parseString(text).asJsonObject
             if (message.get("type")?.asString == "authenticate") {
@@ -282,6 +323,10 @@ private fun speakerCoordinatorReconnectsWhenHeartbeatAcknowledgementsStop() {
             "missing WebSocket heartbeat acknowledgements force a reconnect"
         )
         coordinator.close()
+        expectCoordinator(
+            serverClosed.await(3, TimeUnit.SECONDS),
+            "MockWebServer completes the WebSocket close handshake before shutdown"
+        )
     } finally {
         server.shutdown()
     }
@@ -290,8 +335,13 @@ private fun speakerCoordinatorReconnectsWhenHeartbeatAcknowledgementsStop() {
 private fun speakerCoordinatorFallsBackToRestHeartbeat() {
     val server = MockWebServer()
     server.start()
+    val serverClosed = CountDownLatch(1)
     val token = "s".repeat(43)
     val serverListener = object : WebSocketListener() {
+        override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
+            serverClosed.countDown()
+        }
+
         override fun onMessage(webSocket: WebSocket, text: String) {
             // Deliberately withhold the authenticated event to simulate a channel not yet ready.
         }
@@ -335,6 +385,10 @@ private fun speakerCoordinatorFallsBackToRestHeartbeat() {
             "REST heartbeat uses the device bearer token"
         )
         coordinator.close()
+        expectCoordinator(
+            serverClosed.await(3, TimeUnit.SECONDS),
+            "MockWebServer completes the WebSocket close handshake before shutdown"
+        )
     } finally {
         server.shutdown()
     }
