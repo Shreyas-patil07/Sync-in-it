@@ -879,6 +879,10 @@ def create_app(database_path: str | Path | None = None) -> FastAPI:
 
             async with playback_schedule_lock:
                 if session_id in active_playback_sessions:
+                    async with active_media_lock:
+                        if active_media_sockets.get(session_id) is websocket:
+                            active_media_sockets.pop(session_id, None)
+                    registered = False
                     await websocket.close(
                         code=4410,
                         reason="active-playback-media-restart-requires-new-session",
