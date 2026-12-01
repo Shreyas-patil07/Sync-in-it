@@ -679,3 +679,25 @@
   .browser-spatial-heading { align-items: flex-start; }
   .browser-peer-volume { width: 100%; text-align: left; }
 }
+
+
+.browser-queue-controls {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.browser-queue-controls > span {
+  margin-right: auto;
+  color: #8fa0c3;
+  font: 9px 'Geist Mono', monospace;
+  letter-spacing: .1em;
+}
+.browser-queue-controls label {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: #9eabc8;
+  font-size: 10px;
+}
+.browser-queue-controls input { accent-color: #46d7ed; }
