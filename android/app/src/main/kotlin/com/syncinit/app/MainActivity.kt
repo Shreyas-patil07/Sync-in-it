@@ -585,10 +585,10 @@ class MainActivity : Activity() {
                 runOnUiThread {
                     if (isFinishing || isDestroyed || hostBackendSession !== state) return@runOnUiThread
                     hostDetails.text =
-                        "Cloud Host active · $sourceDescription\nPlayback starts automatically when every joined Speaker is ready."
+                        "Cloud Host active · $sourceDescription\nPlayback starts with the first ready Speaker; later Speakers join the live timeline."
                     inviteStatus.text = "Host is online in LiveKit. Share the QR invitation."
                     synchronizedPlaybackButton.isEnabled = true
-                    postStatus("Host cloud media is connected. Waiting for Speakers to become ready.")
+                    postStatus("Host cloud media is connected. Playback auto-starts when the first Speaker is ready.")
                 }
                 tryAutoStartSynchronizedPlayback(activeHost)
             } catch (error: Exception) {
@@ -837,6 +837,13 @@ class MainActivity : Activity() {
                 appendDiagnostic("BACKEND_EVENT", "$label ${event.type}")
                 if (event.type == "session.snapshot") {
                     postStatus("$label backend session snapshot received.")
+                    if (role == BackendSessionRole.HOST && event.hasConnectedReadySpeaker()) {
+                        val activeHost = hostBackendSession
+                        if (activeHost != null && activeHost.sessionId == sessionId) {
+                            activeHost.readyStateEvents.incrementAndGet()
+                            tryAutoStartSynchronizedPlayback(activeHost)
+                        }
+                    }
                 } else if (role == BackendSessionRole.HOST &&
                     event.type == "device.state_changed"
                 ) {
