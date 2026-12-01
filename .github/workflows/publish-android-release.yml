@@ -241,7 +241,7 @@ jobs:
             exit 1
           fi
 
-      - name: Create GitHub release and upload APK
+      - name: Create or refresh preview release and upload APK
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           RELEASE_TAG: ${{ steps.release.outputs.tag }}
@@ -250,22 +250,34 @@ jobs:
           APK: ${{ steps.assets.outputs.apk }}
         run: |
           set -euo pipefail
-          if gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            echo "::error::Release $RELEASE_TAG already exists; refusing to overwrite a published release."
-            exit 1
-          fi
-          ARGS=(
-            "$RELEASE_TAG"
-            "release-assets/$APK#$APK"
-            "release-assets/SHA256SUMS.txt#SHA256SUMS.txt"
-            --repo "$GITHUB_REPOSITORY"
-            --target "$GITHUB_SHA"
-            --notes-file release-notes.md
-          )
           if [ "$CHANNEL" = "stable" ]; then
             TITLE="Sync In It Android v$VERSION"
-            gh release create "${ARGS[@]}" --title "$TITLE"
           else
             TITLE="Sync In It Android Preview v$VERSION"
-            gh release create "${ARGS[@]}" --title "$TITLE" --prerelease
+          fi
+          ASSETS=(
+            "release-assets/$APK#$APK"
+            "release-assets/SHA256SUMS.txt#SHA256SUMS.txt"
+          )
+          if gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            IS_PRERELEASE=$(gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json isPrerelease --jq .isPrerelease)
+            if [ "$CHANNEL" != "preview" ] || [ "$IS_PRERELEASE" != "true" ]; then
+              echo "::error::Refusing to overwrite an existing stable or incompatible release."
+              exit 1
+            fi
+            gh release edit "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --title "$TITLE" --notes-file release-notes.md --prerelease
+            gh release upload "$RELEASE_TAG" "${ASSETS[@]}" --repo "$GITHUB_REPOSITORY" --clobber
+          else
+            ARGS=(
+              "$RELEASE_TAG"
+              "${ASSETS[@]}"
+              --repo "$GITHUB_REPOSITORY"
+              --target "$GITHUB_SHA"
+              --notes-file release-notes.md
+            )
+            if [ "$CHANNEL" = "stable" ]; then
+              gh release create "${ARGS[@]}" --title "$TITLE"
+            else
+              gh release create "${ARGS[@]}" --title "$TITLE" --prerelease
+            fi
           fi
