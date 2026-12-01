@@ -17,6 +17,7 @@ const ALLOWED_ORIGINS = new Set(
 const rooms = new Map();
 const clients = new Map();
 const joinAttempts = new Map();
+const chatAttempts = new Map();
 
 function json(response, status, value) {
   response.writeHead(status, {
@@ -91,7 +92,7 @@ function takeJoinToken(ip) {
 }
 
 function getRoomFor(client) {
-  if (!client.roomCode) return null;
+  if (!client?.roomCode) return null;
   return rooms.get(client.roomCode) ?? null;
 }
 
@@ -191,6 +192,41 @@ function sendSignal(socket, message) {
   });
 }
 
+function handleChatMessage(socket, message) {
+  const client = clients.get(socket);
+  const room = getRoomFor(client);
+  if (!client || !room || !client.role) {
+    sendError(socket, 'not_in_room', 'Join a room before sending chat messages.');
+    return;
+  }
+
+  const body = typeof message.message === 'string' ? message.message.trim() : '';
+  if (!body || body.length > 500) {
+    sendError(socket, 'invalid_chat_message', 'Chat messages must contain between 1 and 500 characters.');
+    return;
+  }
+
+  const now = Date.now();
+  const recent = (chatAttempts.get(socket) ?? []).filter((timestamp) => now - timestamp < 10_000);
+  if (recent.length >= 8) {
+    chatAttempts.set(socket, recent);
+    sendError(socket, 'chat_rate_limited', 'You are sending messages too quickly.');
+    return;
+  }
+  recent.push(now);
+  chatAttempts.set(socket, recent);
+
+  const payload = {
+    type: 'chat-message',
+    peerId: client.peerId,
+    message: body,
+    sentAt: now,
+  };
+  for (const participant of [room.host, ...room.listeners]) {
+    send(participant, payload);
+  }
+}
+
 function handleMessage(socket, message) {
   const client = clients.get(socket);
   if (!client || !message || typeof message !== 'object' || typeof message.type !== 'string') {
@@ -270,6 +306,11 @@ function handleMessage(socket, message) {
     return;
   }
 
+  if (message.type === 'chat-message') {
+    handleChatMessage(socket, message);
+    return;
+  }
+
   if (message.type === 'leave-room') {
     leaveRoom(socket);
     send(socket, { type: 'left-room' });
@@ -320,11 +361,13 @@ webSocketServer.on('connection', (socket, request) => {
 
   socket.on('close', () => {
     leaveRoom(socket);
+    chatAttempts.delete(socket);
     clients.delete(socket);
   });
 
   socket.on('error', () => {
     leaveRoom(socket);
+    chatAttempts.delete(socket);
     clients.delete(socket);
   });
 });

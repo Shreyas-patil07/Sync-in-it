@@ -53,9 +53,11 @@ The Vercel rewrite supports client-side navigation for `/` and `/downloads`. Kee
 
 ## Pages
 
-- `/` — product overview, implemented capability, milestone status, latest physical test evidence and FAQ.
-- `/downloads` — current Android pre-release, APK/checksum links and limitations.
-- Other paths — branded 404 view.
+- `/` — Sync In It project overview and Android path.
+- `/downloads` — Android pre-release, APK/checksum links and Android limitations.
+- `/browser` — separate branded Browser Studio with Host/Speaker rooms, WebRTC audio, queue controls, spatial mix, timing nudge and room chat.
+
+For Browser Studio deployment, ICE/TURN configuration and its synchronization limitations, read [Browser Studio deployment and validation](../docs/Browser_Studio.md).
 
 ## Content maintenance rules
 

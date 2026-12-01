@@ -36,10 +36,10 @@ jobs:
   publish-android:
     name: Build and publish Android ${{ inputs.release_channel || 'preview' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - name: Check out release source
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.sha }}
 
@@ -87,32 +87,56 @@ jobs:
           echo "Publishing $RELEASE_TAG ($CHANNEL) from $GITHUB_SHA"
 
       - name: Set up JDK 17
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
           java-version: "17"
 
       - name: Set up Gradle 8.13
-        uses: gradle/actions/setup-gradle@v4
+        uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
         with:
           gradle-version: "8.13"
 
       - name: Set up Android SDK
-        uses: android-actions/setup-android@v4
+        uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
       - name: Set up Python for backend validation
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.13"
           cache: pip
           cache-dependency-path: backend/pyproject.toml
 
-      - name: Install backend test dependencies
-        run: python -m pip install -e "backend[test]"
+      - name: Install backend test and audit dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install pip-audit
+          python -m pip install -e "backend[test]"
+
+      - name: Audit resolved Python dependencies
+        run: pip-audit --local --skip-editable
 
       - name: Run backend API tests
         working-directory: backend
         run: python -m pytest
 
+      - name: Set up Node.js for frontend validation
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install frontend dependencies
+        working-directory: frontend
+        run: npm ci --no-audit --no-fund
+
+      - name: Audit frontend dependencies
+        working-directory: frontend
+        run: npm audit --audit-level=moderate
+
+      - name: Type-check and build frontend
+        working-directory: frontend
+        run: npm run build
 
       - name: Install Android SDK
         run: |
@@ -181,7 +205,7 @@ jobs:
           ORG_GRADLE_PROJECT_previewStorePassword: ${{ secrets.SYNCINIT_PREVIEW_KEYSTORE_PASSWORD }}
           ORG_GRADLE_PROJECT_previewKeyPassword: ${{ secrets.SYNCINIT_PREVIEW_KEYSTORE_PASSWORD }}
           ORG_GRADLE_PROJECT_previewKeyAlias: syncinit-preview
-        run: gradle -p android :app:testDebugUnitTest :app:assembleDebug :backend:check --stacktrace
+        run: gradle --no-daemon --console=plain --no-build-cache --refresh-dependencies -p android clean :app:testDebugUnitTest :app:assembleDebug :backend:check --stacktrace
 
       - name: Verify stable APK signature
         if: steps.release.outputs.channel == 'stable'

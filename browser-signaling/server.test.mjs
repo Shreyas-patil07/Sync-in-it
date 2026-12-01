@@ -177,3 +177,34 @@ test('rejects invalid origins before WebSocket upgrade', async () => {
   assert.ok(error);
   assert.equal(socket.readyState === WebSocket.CLOSED || socket.readyState === WebSocket.CLOSING, true);
 });
+
+
+test('relays room chat to the Host and every joined Speaker', async (t) => {
+  const host = await connect();
+  const speaker = await connect();
+  const outsider = await connect();
+  t.after(async () => Promise.all([close(host), close(speaker), close(outsider)]));
+
+  send(host, { type: 'create-room' });
+  const created = await nextMessage(host, 'room-created');
+  send(speaker, { type: 'join-room', roomCode: created.roomCode });
+  const joined = await nextMessage(speaker, 'room-joined');
+  await nextMessage(host, 'peer-joined');
+
+  const invalidMessage = nextMessage(speaker, 'error', (message) => message.code === 'invalid_chat_message');
+  send(speaker, { type: 'chat-message', message: 'x'.repeat(501) });
+  assert.equal((await invalidMessage).code, 'invalid_chat_message');
+
+  const hostCopy = nextMessage(host, 'chat-message', (message) => message.peerId === joined.peerId);
+  const speakerCopy = nextMessage(speaker, 'chat-message', (message) => message.peerId === joined.peerId);
+  send(speaker, { type: 'chat-message', message: 'Ready for synchronized playback?' });
+
+  const [hostMessage, speakerMessage] = await Promise.all([hostCopy, speakerCopy]);
+  assert.equal(hostMessage.message, 'Ready for synchronized playback?');
+  assert.equal(speakerMessage.message, hostMessage.message);
+  assert.equal(typeof hostMessage.sentAt, 'number');
+
+  const outsiderError = nextMessage(outsider, 'error', (message) => message.code === 'not_in_room');
+  send(outsider, { type: 'chat-message', message: 'This must not be delivered.' });
+  assert.equal((await outsiderError).code, 'not_in_room');
+});

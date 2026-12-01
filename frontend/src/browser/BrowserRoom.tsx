@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import { useCallback, useEffect, useRef, useState } from 'react';
+import type { PointerEvent } from 'react';
 import type { ClockFit, ClockProbeSample } from './clockSync';
 import { estimateClock, makeClockSample } from './clockSync';
 import './browser-room.css';
@@ -18,7 +19,19 @@ interface PeerView {
   jitterBufferMs: number;
   bitrateKbps: number;
   clock: ClockFit | null;
+  position: { x: number; y: number };
+  trim: number;
+  volume: number;
+  nudgeMs: number;
 }
+
+interface ChatMessage {
+  peerId: string;
+  message: string;
+  sentAt: number;
+}
+
+type SpeakerView = Omit<PeerView, 'position' | 'trim' | 'volume' | 'nudgeMs'>;
 
 interface SignalPayload {
   kind: 'description' | 'candidate';
@@ -36,6 +49,10 @@ interface HostPeer {
   statsTimer: number | null;
   lastBytes: number;
   lastStatsAt: number;
+  position: { x: number; y: number };
+  trim: number;
+  volume: number;
+  nudgeMs: number;
 }
 
 interface SpeakerPeer {
@@ -45,6 +62,11 @@ interface SpeakerPeer {
   pendingCandidates: RTCIceCandidateInit[];
   context: AudioContext;
   gain: GainNode | null;
+  volumeGain: GainNode | null;
+  lowPass: BiquadFilterNode | null;
+  volume: number;
+  lowPassFrequency: number;
+  nudgeMs: number;
   source: MediaStreamAudioSourceNode | null;
   samples: ClockProbeSample[];
   stableStreak: number;
@@ -136,6 +158,10 @@ function peerView(peer: HostPeer): PeerView {
     jitterBufferMs: 0,
     bitrateKbps: 0,
     clock: peer.clock,
+    position: peer.position,
+    trim: peer.trim,
+    volume: peer.volume,
+    nudgeMs: peer.nudgeMs,
   };
 }
 
@@ -143,6 +169,10 @@ export default function BrowserRoom() {
   const [role, setRole] = useState<Role>('idle');
   const [sourceMode, setSourceMode] = useState<SourceMode>('file');
   const [audioFile, setAudioFile] = useState<File | null>(null);
+  const [audioQueue, setAudioQueue] = useState<File[]>([]);
+  const [currentTrackIndex, setCurrentTrackIndex] = useState(0);
+  const [shuffleEnabled, setShuffleEnabled] = useState(false);
+  const [repeatEnabled, setRepeatEnabled] = useState(false);
   const [fileUrl, setFileUrl] = useState('');
   const [roomCode, setRoomCode] = useState('');
   const [joinCode, setJoinCode] = useState('');
@@ -150,11 +180,16 @@ export default function BrowserRoom() {
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [hostPeers, setHostPeers] = useState<PeerView[]>([]);
-  const [speakerState, setSpeakerState] = useState<PeerView | null>(null);
+  const [speakerState, setSpeakerState] = useState<SpeakerView | null>(null);
   const [speakerClock, setSpeakerClock] = useState<ClockFit | null>(null);
   const [speakerStreak, setSpeakerStreak] = useState(0);
   const [scheduled, setScheduled] = useState(false);
   const [isSecure, setIsSecure] = useState(true);
+  const [spatialEnabled, setSpatialEnabled] = useState(false);
+  const [listenerPosition, setListenerPosition] = useState({ x: 50, y: 50 });
+  const [lowPassFrequency, setLowPassFrequency] = useState(20_000);
+  const [chatMessages, setChatMessages] = useState<ChatMessage[]>([]);
+  const [chatDraft, setChatDraft] = useState('');
 
   const roleRef = useRef<Role>('idle');
   const socketRef = useRef<WebSocket | null>(null);
@@ -165,6 +200,7 @@ export default function BrowserRoom() {
   const hostElementSourceRef = useRef<MediaElementAudioSourceNode | null>(null);
   const hostDestinationRef = useRef<MediaStreamAudioDestinationNode | null>(null);
   const hostAudioRef = useRef<HTMLAudioElement>(null);
+  const speakerContextRef = useRef<AudioContext | null>(null);
   const fileUrlRef = useRef('');
   const cleanupRef = useRef(false);
 
@@ -195,6 +231,37 @@ export default function BrowserRoom() {
     setHostPeers((current) => current.map((peer) =>
       peer.id === peerId ? { ...peer, ...patch } : peer));
   }, []);
+
+  const applyPeerVolume = useCallback((peer: HostPeer) => {
+    const distance = Math.hypot(
+      peer.position.x - listenerPosition.x,
+      peer.position.y - listenerPosition.y,
+    );
+    const spatialGain = spatialEnabled ? Math.max(0.05, 1 - distance / 82) : 1;
+    const volume = Math.max(0, Math.min(1, peer.trim * spatialGain));
+    peer.volume = volume;
+    if (peer.channel) sendJson(peer.channel, { type: 'set-volume', volume });
+    patchHostPeer(peer.id, { trim: peer.trim, volume });
+  }, [listenerPosition, patchHostPeer, spatialEnabled]);
+
+  const moveListenerFromPointer = useCallback((event: PointerEvent<HTMLDivElement>) => {
+    if (event.type === 'pointermove' && event.buttons !== 1) return;
+    const rect = event.currentTarget.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return;
+    const x = Math.max(0, Math.min(100, ((event.clientX - rect.left) / rect.width) * 100));
+    const y = Math.max(0, Math.min(100, ((event.clientY - rect.top) / rect.height) * 100));
+    setListenerPosition({ x: Math.round(x), y: Math.round(y) });
+  }, []);
+
+  useEffect(() => {
+    for (const peer of hostPeersRef.current.values()) applyPeerVolume(peer);
+  }, [applyPeerVolume]);
+
+  useEffect(() => {
+    for (const peer of hostPeersRef.current.values()) {
+      if (peer.channel) sendJson(peer.channel, { type: 'set-low-pass', frequency: lowPassFrequency });
+    }
+  }, [lowPassFrequency]);
 
   const sendSignal = useCallback((targetPeerId: string, payload: SignalPayload) => {
     const socket = socketRef.current;
@@ -235,6 +302,10 @@ export default function BrowserRoom() {
       void speaker.context.close();
       speakerRef.current = null;
     }
+    if (speakerContextRef.current) {
+      void speakerContextRef.current.close();
+      speakerContextRef.current = null;
+    }
 
     hostStreamRef.current?.getTracks().forEach((track) => track.stop());
     hostStreamRef.current = null;
@@ -252,6 +323,8 @@ export default function BrowserRoom() {
     setSpeakerStreak(0);
     setRoomCode('');
     setScheduled(false);
+    setChatMessages([]);
+    setChatDraft('');
     setError('');
     setBusy(false);
     setStatus('Disconnected.');
@@ -275,6 +348,10 @@ export default function BrowserRoom() {
       speaker.gain?.disconnect();
       speaker.source?.disconnect();
       void speaker.context.close();
+    }
+    if (speakerContextRef.current) {
+      void speakerContextRef.current.close();
+      speakerContextRef.current = null;
     }
     hostStreamRef.current?.getTracks().forEach((track) => track.stop());
     if (hostAudioRef.current) hostAudioRef.current.pause();
@@ -364,8 +441,8 @@ export default function BrowserRoom() {
     await context.resume();
 
     const audio = hostAudioRef.current;
-    audio.src = fileUrl;
-    audio.loop = false;
+    if (audio.src !== fileUrl) audio.src = fileUrl;
+    audio.loop = repeatEnabled;
 
     if (!hostElementSourceRef.current) {
       hostElementSourceRef.current = context.createMediaElementSource(audio);
@@ -382,7 +459,7 @@ export default function BrowserRoom() {
 
     await audio.play();
     return destination.stream;
-  }, [audioFile, fileUrl, sourceMode]);
+  }, [audioFile, fileUrl, repeatEnabled, sourceMode]);
 
   const sampleStats = useCallback(async (pc: RTCPeerConnection, previous: {
     lastBytes: number;
@@ -455,6 +532,12 @@ export default function BrowserRoom() {
     if (!stream || hostPeersRef.current.has(peerId)) return;
 
     const pc = new RTCPeerConnection({ iceServers: ICE_SERVERS });
+    const slot = hostPeersRef.current.size;
+    const angle = (slot / 8) * Math.PI * 2 - Math.PI / 2;
+    const position = {
+      x: 50 + 36 * Math.cos(angle),
+      y: 50 + 36 * Math.sin(angle),
+    };
     const peer: HostPeer = {
       id: peerId,
       pc,
@@ -465,6 +548,10 @@ export default function BrowserRoom() {
       statsTimer: null,
       lastBytes: 0,
       lastStatsAt: 0,
+      position,
+      trim: 1,
+      volume: 1,
+      nudgeMs: 0,
     };
     hostPeersRef.current.set(peerId, peer);
     setHostPeers((current) => [...current.filter((item) => item.id !== peerId), peerView(peer)]);
@@ -491,7 +578,11 @@ export default function BrowserRoom() {
 
     const channel = pc.createDataChannel('sync-control', { ordered: true });
     peer.channel = channel;
-    channel.onopen = () => patchHostPeer(peerId, { channel: 'open' });
+    channel.onopen = () => {
+      patchHostPeer(peerId, { channel: 'open' });
+      applyPeerVolume(peer);
+      sendJson(channel, { type: 'set-low-pass', frequency: lowPassFrequency });
+    };
     channel.onclose = () => patchHostPeer(peerId, { channel: 'closed', ready: false });
     channel.onmessage = (event) => handleHostDataMessage(peer, String(event.data));
 
@@ -532,11 +623,28 @@ export default function BrowserRoom() {
         // Stats are diagnostic. A failed poll must not interrupt media.
       }
     }, 1000);
-  }, [closeHostPeer, handleHostDataMessage, patchHostPeer, sampleStats, sendSignal]);
+  }, [applyPeerVolume, closeHostPeer, handleHostDataMessage, lowPassFrequency, patchHostPeer, sampleStats, sendSignal]);
 
   const handleSpeakerDataMessage = useCallback((speaker: SpeakerPeer, raw: string) => {
     const message = parseMessage(raw);
     if (!message) return;
+
+    if (message.type === 'set-volume') {
+      speaker.volume = Math.max(0, Math.min(1, numberValue(message.volume)));
+      speaker.volumeGain?.gain.setTargetAtTime(speaker.volume, speaker.context.currentTime, 0.025);
+      return;
+    }
+
+    if (message.type === 'set-low-pass') {
+      speaker.lowPassFrequency = Math.max(500, Math.min(20_000, numberValue(message.frequency)));
+      speaker.lowPass?.frequency.setTargetAtTime(speaker.lowPassFrequency, speaker.context.currentTime, 0.04);
+      return;
+    }
+
+    if (message.type === 'set-nudge') {
+      speaker.nudgeMs = Math.max(-500, Math.min(500, numberValue(message.nudgeMs)));
+      return;
+    }
 
     if (message.type === 'clock-pong') {
       const t4 = performance.now();
@@ -572,7 +680,7 @@ export default function BrowserRoom() {
     if (message.type === 'start-at') {
       const hostStartAtMs = numberValue(message.hostStartAtMs);
       if (!speaker.clock || !speaker.gain || speaker.context.state === 'closed') return;
-      const localStartAtMs = hostStartAtMs - speaker.clock.offsetMs;
+      const localStartAtMs = hostStartAtMs - speaker.clock.offsetMs + speaker.nudgeMs;
       const deltaMs = localStartAtMs - performance.now();
       const context = speaker.context;
       const output = typeof context.getOutputTimestamp === 'function'
@@ -640,7 +748,9 @@ export default function BrowserRoom() {
 
   const createSpeakerPeer = useCallback((hostPeerId: string) => {
     if (speakerRef.current) return;
-    const context = new AudioContext({ latencyHint: 'interactive' });
+    const context = speakerContextRef.current ?? new AudioContext({ latencyHint: 'interactive' });
+    speakerContextRef.current = null;
+    void context.resume().catch(() => undefined);
     const pc = new RTCPeerConnection({ iceServers: ICE_SERVERS });
     const speaker: SpeakerPeer = {
       hostPeerId,
@@ -649,6 +759,11 @@ export default function BrowserRoom() {
       pendingCandidates: [],
       context,
       gain: null,
+      volumeGain: null,
+      lowPass: null,
+      volume: 1,
+      lowPassFrequency: 20_000,
+      nudgeMs: 0,
       source: null,
       samples: [],
       stableStreak: 0,
@@ -725,11 +840,20 @@ export default function BrowserRoom() {
     pc.ontrack = (event) => {
       const stream = event.streams[0] ?? new MediaStream([event.track]);
       const source = context.createMediaStreamSource(stream);
+      const lowPass = context.createBiquadFilter();
+      lowPass.type = 'lowpass';
+      lowPass.frequency.value = speaker.lowPassFrequency;
+      const volumeGain = context.createGain();
+      volumeGain.gain.value = speaker.volume;
       const gain = context.createGain();
       gain.gain.value = 0;
-      source.connect(gain);
+      source.connect(lowPass);
+      lowPass.connect(volumeGain);
+      volumeGain.connect(gain);
       gain.connect(context.destination);
       speaker.source = source;
+      speaker.lowPass = lowPass;
+      speaker.volumeGain = volumeGain;
       speaker.gain = gain;
       event.track.onunmute = () => {
         speaker.trackUnmuted = true;
@@ -820,6 +944,18 @@ export default function BrowserRoom() {
         setStatus('Room closed.');
         stopSession(false);
         break;
+      case 'chat-message': {
+        const peerId = String(message.peerId ?? '');
+        const body = String(message.message ?? '').slice(0, 500);
+        const sentAt = numberValue(message.sentAt) || Date.now();
+        if (body) {
+          setChatMessages((current) => [
+            ...current.slice(-49),
+            { peerId, message: body, sentAt },
+          ]);
+        }
+        break;
+      }
       case 'signal': {
         const peerId = String(message.fromPeerId ?? '');
         const payload = message.payload as SignalPayload | undefined;
@@ -912,14 +1048,17 @@ export default function BrowserRoom() {
       }
       const context = new AudioContext({ latencyHint: 'interactive' });
       await context.resume();
+      speakerContextRef.current = context;
       const socket = await openSignaling();
       updateRole('speaker');
       setJoinCode(code);
       socket.send(JSON.stringify({ type: 'join-room', roomCode: code }));
       setStatus('Joining the room…');
-      // The Speaker context is created from the Join button gesture so playback is allowed later.
-      speakerContextRef.current = context;
     } catch (cause) {
+      if (speakerContextRef.current) {
+        await speakerContextRef.current.close().catch(() => undefined);
+        speakerContextRef.current = null;
+      }
       setError(cause instanceof Error ? cause.message : 'Could not join the room.');
       setStatus('Join failed.');
     } finally {
@@ -929,11 +1068,6 @@ export default function BrowserRoom() {
 
   const hostReadyCount = hostPeers.filter((peer) => peer.ready).length;
   const allHostPeersReady = hostPeers.length > 0 && hostReadyCount === hostPeers.length;
-  const speakerContextRef = useRef<AudioContext | null>(null);
-
-  // The context is created in the Join gesture. createSpeakerPeer consumes it once the room response arrives.
-  const createSpeakerPeerWithContext = createSpeakerPeer;
-  void createSpeakerPeerWithContext;
 
   async function startGroup() {
     const notReady = hostPeers.filter((peer) => !peer.ready || peer.channel !== 'open');
@@ -956,6 +1090,87 @@ export default function BrowserRoom() {
     setStatus('Output muted on connected Speakers.');
   }
 
+  function selectTrack(index: number) {
+    if (audioQueue.length === 0) return;
+    const next = Math.max(0, Math.min(audioQueue.length - 1, index));
+    setCurrentTrackIndex(next);
+    setAudioFile(audioQueue[next]);
+  }
+
+  function skipTrack(direction: -1 | 1) {
+    if (audioQueue.length < 2) return;
+    if (shuffleEnabled && direction === 1) {
+      const choices = audioQueue.map((_, index) => index).filter((index) => index !== currentTrackIndex);
+      const choice = choices[Math.floor(Math.random() * choices.length)];
+      selectTrack(choice ?? currentTrackIndex);
+      return;
+    }
+    const next = currentTrackIndex + direction;
+    if (next < 0) {
+      if (repeatEnabled) selectTrack(audioQueue.length - 1);
+      return;
+    }
+    if (next >= audioQueue.length) {
+      if (repeatEnabled) selectTrack(0);
+      return;
+    }
+    selectTrack(next);
+  }
+
+  function handleHostTrackEnded() {
+    if (!repeatEnabled) skipTrack(1);
+  }
+
+  useEffect(() => {
+    const audio = hostAudioRef.current;
+    if (audio) audio.loop = repeatEnabled;
+  }, [repeatEnabled]);
+
+  useEffect(() => {
+    const audio = hostAudioRef.current;
+    if (role !== 'host' || sourceMode !== 'file' || !fileUrl || !audio) return;
+    if (audio.src !== fileUrl) audio.src = fileUrl;
+    if (audio.paused) {
+      void audio.play().catch(() => setStatus('Track ready. Press Play in the Host player to resume the room stream.'));
+    }
+  }, [fileUrl, role, sourceMode]);
+
+  function sendChatMessage() {
+    const body = chatDraft.trim().slice(0, 500);
+    const socket = socketRef.current;
+    if (!body || socket?.readyState !== WebSocket.OPEN) return;
+    socket.send(JSON.stringify({ type: 'chat-message', message: body }));
+    setChatDraft('');
+  }
+
+  const roomChat = (
+    <div className="browser-chat-panel">
+      <div className="browser-chat-heading">
+        <span>ROOM CHAT</span>
+        <small>{chatMessages.length} messages</small>
+      </div>
+      <div className="browser-chat-messages" aria-live="polite">
+        {chatMessages.length === 0 && <p className="browser-chat-empty">Messages from this room will appear here.</p>}
+        {chatMessages.map((item, index) => (
+          <article className="browser-chat-message" key={`${item.sentAt}-${item.peerId}-${index}`}>
+            <div><b>{item.peerId.slice(0, 8)}</b><time>{new Date(item.sentAt).toLocaleTimeString()}</time></div>
+            <p>{item.message}</p>
+          </article>
+        ))}
+      </div>
+      <form className="browser-chat-form" onSubmit={(event) => { event.preventDefault(); sendChatMessage(); }}>
+        <input
+          aria-label="Room message"
+          maxLength={500}
+          placeholder="Message this room…"
+          value={chatDraft}
+          onChange={(event) => setChatDraft(event.target.value)}
+        />
+        <button className="button button-secondary" type="submit" disabled={!chatDraft.trim()}>Send</button>
+      </form>
+    </div>
+  );
+
   const joinDisabled = busy || !joinCode.trim();
   const serverUrl = signalingUrl();
 
@@ -972,6 +1187,22 @@ export default function BrowserRoom() {
         </div>
         <div className="browser-room-layout">
           <section className="browser-room-panel browser-room-main">
+            <div className="browser-host-player" hidden={sourceMode !== 'file' || !fileUrl}>
+                <div className="browser-host-player-heading">
+                  <span>HOST PLAYER</span>
+                  <small>{audioFile?.name ?? 'Local audio'}</small>
+                </div>
+                <audio ref={hostAudioRef} controls src={fileUrl} onEnded={handleHostTrackEnded} />
+                {audioQueue.length > 0 && (
+                  <div className="browser-queue-controls">
+                    <span>TRACK {currentTrackIndex + 1} / {audioQueue.length}</span>
+                    <button type="button" className="button button-quiet" onClick={() => skipTrack(-1)} disabled={audioQueue.length < 2}>Previous</button>
+                    <label><input type="checkbox" checked={shuffleEnabled} onChange={(event) => setShuffleEnabled(event.target.checked)} /> Shuffle</label>
+                    <label><input type="checkbox" checked={repeatEnabled} onChange={(event) => setRepeatEnabled(event.target.checked)} /> Repeat</label>
+                    <button type="button" className="button button-quiet" onClick={() => skipTrack(1)} disabled={audioQueue.length < 2}>Next</button>
+                  </div>
+                )}
+            </div>
             {role === 'idle' && (
               <>
                 <div className="browser-room-role-grid">
@@ -1001,9 +1232,22 @@ export default function BrowserRoom() {
                   {sourceMode === 'file' && (
                     <div className="browser-field">
                       <label htmlFor="browser-audio-file">Audio file</label>
-                      <input id="browser-audio-file" type="file" accept="audio/*" onChange={(event) => setAudioFile(event.target.files?.[0] ?? null)} />
-                      {audioFile && <small className="browser-field-hint">{audioFile.name}</small>}
-                      <audio ref={hostAudioRef} className="browser-host-audio" controls src={fileUrl || undefined} />
+                      <input
+                        id="browser-audio-file"
+                        type="file"
+                        accept="audio/*"
+                        multiple
+                        onChange={(event) => {
+                          const files = Array.from(event.currentTarget.files ?? []);
+                          setAudioQueue(files);
+                          setCurrentTrackIndex(0);
+                          setAudioFile(files[0] ?? null);
+                        }}
+                      />
+                      {audioQueue.length > 0 && (
+                        <small className="browser-field-hint">{audioQueue.length} track{audioQueue.length === 1 ? '' : 's'} queued · {audioFile?.name}</small>
+                      )}
+
                     </div>
                   )}
                   {sourceMode === 'microphone' && (
@@ -1045,6 +1289,53 @@ export default function BrowserRoom() {
                   <button className="button button-secondary" onClick={() => void navigator.clipboard?.writeText(roomCode)}>Copy code</button>
                 </div>
                 <p className="browser-inline-note">The audio source is live. Speakers connect independently; their WebRTC jitter buffers are managed by the browser.</p>
+                <section className="browser-spatial-panel" aria-label="Spatial audio controls">
+                  <div className="browser-spatial-heading">
+                    <div><span>SPATIAL AUDIO</span><p>Move the virtual listening point to change each Speaker’s relative gain.</p></div>
+                    <label className="browser-spatial-toggle">
+                      <input type="checkbox" checked={spatialEnabled} onChange={(event) => setSpatialEnabled(event.target.checked)} />
+                      <span>Enable</span>
+                    </label>
+                  </div>
+                  <div className="browser-spatial-grid">
+                    <div
+                      className="browser-spatial-stage"
+                      aria-label="Speaker positions and virtual listening point; drag to move the listener"
+                      onPointerDown={moveListenerFromPointer}
+                      onPointerMove={moveListenerFromPointer}
+                    >
+                      <span className="browser-stage-center">ROOM FIELD</span>
+                      {hostPeers.map((peer, index) => (
+                        <div
+                          className="browser-stage-speaker"
+                          key={peer.id}
+                          style={{ left: `${peer.position.x}%`, top: `${peer.position.y}%` }}
+                          title={`Speaker ${index + 1}`}
+                        ><span>{index + 1}</span></div>
+                      ))}
+                      <div
+                        className="browser-stage-listener"
+                        style={{ left: `${listenerPosition.x}%`, top: `${listenerPosition.y}%` }}
+                        title="Virtual listening source"
+                      ><span>LISTENER</span></div>
+                    </div>
+                    <div className="browser-spatial-settings">
+                      <label>Listening source · horizontal <b>{listenerPosition.x}%</b>
+                        <input type="range" min="0" max="100" value={listenerPosition.x}
+                          onChange={(event) => setListenerPosition((current) => ({ ...current, x: Number(event.target.value) }))} />
+                      </label>
+                      <label>Listening source · vertical <b>{listenerPosition.y}%</b>
+                        <input type="range" min="0" max="100" value={listenerPosition.y}
+                          onChange={(event) => setListenerPosition((current) => ({ ...current, y: Number(event.target.value) }))} />
+                      </label>
+                      <label>Low-pass cutoff <b>{lowPassFrequency >= 20_000 ? 'Off' : `${lowPassFrequency.toLocaleString()} Hz`}</b>
+                        <input type="range" min="500" max="20_000" step="100" value={lowPassFrequency}
+                          onChange={(event) => setLowPassFrequency(Number(event.target.value))} />
+                      </label>
+                      <small>Per-Speaker trim is available in the connected device list. Filtering and gain are applied on each receiving browser.</small>
+                    </div>
+                  </div>
+                </section>
                 <div className="browser-peer-list">
                   <div className="browser-peer-list-heading"><span>CONNECTED SPEAKERS</span><b>{hostPeers.length} / 8</b></div>
                   {hostPeers.length === 0 && <p className="browser-empty-peers">Waiting for a browser Speaker to join…</p>}
@@ -1057,10 +1348,49 @@ export default function BrowserRoom() {
                       <div className="browser-peer-metrics">
                         <span>{peer.ready ? 'READY' : 'SYNCING'}</span>
                         <small>{formatMs(peer.clock?.residualMs, 2)} fit · {peer.packets} RTP packets</small>
+                        <label className="browser-peer-volume">
+                          <span>Trim {Math.round(peer.trim * 100)}% · output {Math.round(peer.volume * 100)}%</span>
+                          <input
+                            type="range"
+                            min="0"
+                            max="100"
+                            value={Math.round(peer.trim * 100)}
+                            aria-label={`Speaker ${hostPeers.findIndex((item) => item.id === peer.id) + 1} volume trim`}
+                            onChange={(event) => {
+                              const activePeer = hostPeersRef.current.get(peer.id);
+                              if (activePeer) {
+                                activePeer.trim = Number(event.target.value) / 100;
+                                applyPeerVolume(activePeer);
+                              }
+                            }}
+                          />
+                        </label>
+                        <label className="browser-peer-volume">
+                          <span>Timing nudge {peer.nudgeMs > 0 ? '+' : ''}{peer.nudgeMs} ms</span>
+                          <input
+                            type="range"
+                            min="-250"
+                            max="250"
+                            step="1"
+                            value={peer.nudgeMs}
+                            aria-label={`Speaker ${hostPeers.findIndex((item) => item.id === peer.id) + 1} timing nudge`}
+                            onChange={(event) => {
+                              const activePeer = hostPeersRef.current.get(peer.id);
+                              if (!activePeer) return;
+                              activePeer.nudgeMs = Number(event.target.value);
+                              if (activePeer.channel) sendJson(activePeer.channel, {
+                                type: 'set-nudge',
+                                nudgeMs: activePeer.nudgeMs,
+                              });
+                              patchHostPeer(peer.id, { nudgeMs: activePeer.nudgeMs });
+                            }}
+                          />
+                        </label>
                       </div>
                     </article>
                   ))}
                 </div>
+                {roomChat}
                 <div className="browser-room-actions">
                   <button className="button button-primary" disabled={!allHostPeersReady || scheduled} onClick={() => void startGroup()}>
                     {scheduled ? 'Start scheduled' : 'Schedule group output'} <span aria-hidden="true">→</span>
@@ -1096,6 +1426,7 @@ export default function BrowserRoom() {
                   <span className={speakerState?.ready ? 'browser-readiness-dot is-ready' : 'browser-readiness-dot'} />
                   <p>{speakerState?.ready ? 'Ready. Waiting for the Host’s scheduled output release.' : 'Acquiring the Host clock and waiting for live RTP audio packets.'}</p>
                 </div>
+                {roomChat}
                 <button className="button button-quiet" onClick={() => stopSession()}>Leave room</button>
               </div>
             )}

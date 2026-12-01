@@ -173,8 +173,19 @@ private fun coordinatorStopsAfterTerminalServerClose() {
         )
         coordinator.start()
 
+        val initialUpgrade = server.takeRequest(3, TimeUnit.SECONDS)
+            ?: error("initial WebSocket upgrade was not requested")
+        expectCoordinator(initialUpgrade.method == "GET", "terminal-close test opens one WebSocket")
+        expectCoordinator(
+            initialUpgrade.path == "/api/v1/sessions/session-1/ws",
+            "terminal-close test uses the session event route"
+        )
+
         expectCoordinator(failed.await(3, TimeUnit.SECONDS), "terminal close moves coordinator to failed state")
-        expectCoordinator(server.takeRequest(1500, TimeUnit.MILLISECONDS) == null, "terminal close does not trigger reconnect")
+        expectCoordinator(
+            server.takeRequest(1500, TimeUnit.MILLISECONDS) == null,
+            "terminal close does not trigger a second WebSocket connection"
+        )
         expectCoordinator(authenticationCount.get() == 1, "terminal close is authenticated only once")
         coordinator.close()
 } finally {
