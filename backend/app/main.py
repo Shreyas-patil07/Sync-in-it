@@ -21,6 +21,9 @@ from .livekit_media import (
     CHUNK_FRAMES as LIVEKIT_CHUNK_FRAMES,
     CHANNELS as LIVEKIT_CHANNELS,
     PCM_CHUNK_BYTES,
+    INDEXED_PCM_HEADER,
+    INDEXED_PCM_PACKET_BYTES,
+    decode_indexed_pcm_packet,
     SAMPLE_RATE_HZ as LIVEKIT_SAMPLE_RATE_HZ,
     LiveKitNotConfigured,
     LiveKitPcmPublisher,
@@ -338,6 +341,7 @@ def create_app(database_path: str | Path | None = None) -> FastAPI:
     active_media_lock = asyncio.Lock()
     active_playback_sessions: set[str] = set()
     scheduled_playback_devices: dict[str, set[str]] = {}
+    current_media_sample_indices: dict[str, int] = {}
     playback_schedule_lock = asyncio.Lock()
 
     app = FastAPI(
@@ -450,11 +454,13 @@ def create_app(database_path: str | Path | None = None) -> FastAPI:
                 return None
 
             start_at_ns = time.monotonic_ns() + PLAYBACK_SCHEDULE_LEAD_NS
+            start_sample_index = current_media_sample_indices.get(session_id, 0)
             delivered = await manager.send_speakers(
                 session_id,
                 {
                     "type": "playback.scheduled",
                     "start_at_server_monotonic_ns": start_at_ns,
+                    "start_at_sample_index": start_sample_index,
                 },
                 target_device_ids=sorted(targets),
             )
@@ -467,6 +473,7 @@ def create_app(database_path: str | Path | None = None) -> FastAPI:
 
             return {
                 "start_at_server_monotonic_ns": start_at_ns,
+                "start_at_sample_index": start_sample_index,
                 "speaker_count": len(delivered),
             }
 
@@ -773,6 +780,7 @@ def create_app(database_path: str | Path | None = None) -> FastAPI:
         async with playback_schedule_lock:
             active_playback_sessions.discard(session_id)
             scheduled_playback_devices.pop(session_id, None)
+            current_media_sample_indices.pop(session_id, None)
         async with active_media_lock:
             media_socket = active_media_sockets.get(session_id)
         if media_socket:
@@ -869,6 +877,15 @@ def create_app(database_path: str | Path | None = None) -> FastAPI:
                 active_media_sockets[session_id] = websocket
                 registered = True
 
+            async with playback_schedule_lock:
+                if session_id in active_playback_sessions:
+                    await websocket.close(
+                        code=4410,
+                        reason="active-playback-media-restart-requires-new-session",
+                    )
+                    return
+                current_media_sample_indices[session_id] = 0
+
             await publisher.start()
             await websocket.send_json({
                 "type": "media.ready",
@@ -876,9 +893,13 @@ def create_app(database_path: str | Path | None = None) -> FastAPI:
                 "channels": LIVEKIT_CHANNELS,
                 "chunk_frames": LIVEKIT_CHUNK_FRAMES,
                 "chunk_bytes": PCM_CHUNK_BYTES,
+                "packet_header_bytes": INDEXED_PCM_HEADER.size,
+                "packet_bytes": INDEXED_PCM_PACKET_BYTES,
+                "sample_indexed": True,
             })
 
             frame_count = 0
+            next_sample_index = 0
             while True:
                 message = await websocket.receive()
                 if message.get("type") == "websocket.disconnect":
@@ -890,10 +911,18 @@ def create_app(database_path: str | Path | None = None) -> FastAPI:
                         "code": "binary_pcm_frames_required",
                     })
                     continue
-                if len(pcm) != PCM_CHUNK_BYTES:
-                    await websocket.close(code=4400, reason="invalid-pcm-frame-size")
+                try:
+                    first_sample_index, pcm16le = decode_indexed_pcm_packet(pcm)
+                except ValueError:
+                    await websocket.close(code=4400, reason="invalid-indexed-pcm-packet")
                     break
-                await publisher.publish(pcm)
+                if first_sample_index != next_sample_index:
+                    await websocket.close(code=4400, reason="noncontiguous-pcm-sample-index")
+                    break
+                async with playback_schedule_lock:
+                    await publisher.publish_indexed_pcm(first_sample_index, pcm16le)
+                    next_sample_index += LIVEKIT_CHUNK_FRAMES
+                    current_media_sample_indices[session_id] = next_sample_index
                 frame_count += 1
                 if frame_count % 250 == 0:
                     await websocket.send_json({
@@ -916,6 +945,10 @@ def create_app(database_path: str | Path | None = None) -> FastAPI:
                 async with active_media_lock:
                     if active_media_sockets.get(session_id) is websocket:
                         active_media_sockets.pop(session_id, None)
+                async with playback_schedule_lock:
+                    current_media_sample_indices.pop(session_id, None)
+                    active_playback_sessions.discard(session_id)
+                    scheduled_playback_devices.pop(session_id, None)
 
     @app.websocket("/api/v1/sessions/{session_id}/ws")
     async def session_events(websocket: WebSocket, session_id: str):
