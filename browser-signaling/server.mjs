@@ -92,7 +92,7 @@ function takeJoinToken(ip) {
 }
 
 function getRoomFor(client) {
-  if (!client.roomCode) return null;
+  if (!client?.roomCode) return null;
   return rooms.get(client.roomCode) ?? null;
 }
 
