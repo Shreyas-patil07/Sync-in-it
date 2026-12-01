@@ -16,6 +16,10 @@ import okhttp3.WebSocketListener
 import okhttp3.Response
 import java.io.IOException
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
+import java.util.concurrent.locks.LockSupport
+import kotlin.math.abs
 
 /**
  * Synchronous REST client plus an asynchronous WebSocket event channel.
@@ -108,31 +112,90 @@ class BackendApiClient(
         )
     }
 
+    private data class ClockProbeSample(
+        val requestStartedNs: Long,
+        val serverTimeNs: Long,
+        val responseReceivedNs: Long
+    ) {
+        val roundTripNs: Long
+            get() = responseReceivedNs - requestStartedNs
+        val offsetNs: Long
+            get() = serverTimeNs - (requestStartedNs + roundTripNs / 2L)
+    }
+
+    private fun measureClockProbe(
+        sessionId: String,
+        bearerToken: String,
+        onRequestStarted: () -> Unit = {}
+    ): ClockProbeSample {
+        val request = authorizedRequest("GET", sessionPath(sessionId, "clock"), bearerToken)
+        val requestStartedNs = System.nanoTime()
+        onRequestStarted()
+        val body = executeJson(request, expectedCode = 200)
+        return ClockProbeSample(
+            requestStartedNs = requestStartedNs,
+            serverTimeNs = body.requiredLong("server_monotonic_ns"),
+            responseReceivedNs = System.nanoTime()
+        )
+    }
+
+    /**
+     * Paired probes reject samples distorted by queueing asymmetry. The pair gap
+     * observed by the client must match the server arrival gap within 5 ms.
+     */
     fun estimateServerClockOffsetNs(
         sessionId: String,
         bearerToken: String,
         sampleCount: Int = 9
     ): Long {
         require(sampleCount in 3..9) { "sample count must be between 3 and 9" }
-        val samples = ArrayList<Pair<Long, Long>>(sampleCount)
-        repeat(sampleCount) {
-            val requestStartedNs = System.nanoTime()
-            val body = executeJson(
-                authorizedRequest("GET", sessionPath(sessionId, "clock"), bearerToken),
-                expectedCode = 200
-            )
-            val responseReceivedNs = System.nanoTime()
-            val serverTimeNs = body.requiredLong("server_monotonic_ns")
-            val roundTripNs = responseReceivedNs - requestStartedNs
-            val localMidpointNs = requestStartedNs + roundTripNs / 2L
-            samples += (serverTimeNs - localMidpointNs) to roundTripNs
+        val executor = Executors.newFixedThreadPool(2)
+        val allSamples = ArrayList<ClockProbeSample>(sampleCount * 2)
+        val validPairSamples = ArrayList<ClockProbeSample>(sampleCount)
+        try {
+            repeat(sampleCount) {
+                val firstStarted = CountDownLatch(1)
+                val firstFuture = executor.submit<ClockProbeSample> {
+                    measureClockProbe(sessionId, bearerToken) {
+                        firstStarted.countDown()
+                    }
+                }
+                if (!firstStarted.await(5, TimeUnit.SECONDS)) {
+                    throw IOException("Clock probe worker did not start")
+                }
+
+                LockSupport.parkNanos(NTP_PROBE_GAP_NS)
+                val secondFuture = executor.submit<ClockProbeSample> {
+                    measureClockProbe(sessionId, bearerToken)
+                }
+                val first = firstFuture.get(15, TimeUnit.SECONDS)
+                val second = secondFuture.get(15, TimeUnit.SECONDS)
+                allSamples += first
+                allSamples += second
+
+                val clientDepartureGapNs = second.requestStartedNs - first.requestStartedNs
+                val serverArrivalGapNs = second.serverTimeNs - first.serverTimeNs
+                if (clientDepartureGapNs >= 0L &&
+                    serverArrivalGapNs >= 0L &&
+                    abs(clientDepartureGapNs - serverArrivalGapNs) <= NTP_PROBE_GAP_TOLERANCE_NS
+                ) {
+                    validPairSamples += if (first.roundTripNs <= second.roundTripNs) first else second
+                }
+            }
+
+            if (validPairSamples.isNotEmpty()) {
+                return validPairSamples.minBy { it.roundTripNs }.offsetNs
+            }
+
+            val fallback = allSamples
+                .sortedBy { it.roundTripNs }
+                .take(sampleCount / 2 + 1)
+                .map { it.offsetNs }
+                .sorted()
+            return fallback[fallback.size / 2]
+        } finally {
+            executor.shutdownNow()
         }
-        val bestOffsets = samples
-            .sortedBy { it.second }
-            .take(sampleCount / 2 + 1)
-            .map { it.first }
-            .sorted()
-        return bestOffsets[bestOffsets.size / 2]
     }
 
     fun scheduleSynchronizedPlayback(
@@ -150,6 +213,7 @@ class BackendApiClient(
         )
         return BackendPlaybackSchedule(
             startAtServerMonotonicNs = body.requiredLong("start_at_server_monotonic_ns"),
+            startAtSampleIndex = body.requiredLong("start_at_sample_index"),
             speakerCount = body.requiredInt("speaker_count")
         )
     }
@@ -401,6 +465,8 @@ class BackendApiClient(
     }
 
     private companion object {
+        const val NTP_PROBE_GAP_NS = 25_000_000L
+        const val NTP_PROBE_GAP_TOLERANCE_NS = 5_000_000L
         val GSON = Gson()
         val JSON = "application/json; charset=utf-8".toMediaType()
         val EMPTY_BODY = ByteArray(0).toRequestBody(JSON)
