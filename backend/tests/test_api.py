@@ -263,10 +263,14 @@ def test_playback_starts_with_first_ready_speaker_and_schedules_late_speakers(tm
                     payload = scheduled.json()
                     assert payload["speaker_count"] == 1
                     assert payload["start_at_server_monotonic_ns"] > 0
+                    assert payload["start_at_sample_index"] == 0
                     first_event = speaker_one_socket.receive_json()
                     assert first_event["type"] == "playback.scheduled"
                     assert first_event["start_at_server_monotonic_ns"] == payload[
                         "start_at_server_monotonic_ns"
+                    ]
+                    assert first_event["start_at_sample_index"] == payload[
+                        "start_at_sample_index"
                     ]
 
                     # A Speaker that reaches READY after playback has begun receives
@@ -281,6 +285,9 @@ def test_playback_starts_with_first_ready_speaker_and_schedules_late_speakers(tm
                     assert second_event["type"] == "playback.scheduled"
                     assert second_event["start_at_server_monotonic_ns"] > payload[
                         "start_at_server_monotonic_ns"
+                    ]
+                    assert second_event["start_at_sample_index"] == payload[
+                        "start_at_sample_index"
                     ]
 
                     # The authenticated WebSocket state path has the same late-join behavior.
