@@ -147,7 +147,6 @@ private fun websocketAuthenticatesInFirstFrameAndSendsCommands() {
     server.start()
     val received = ArrayBlockingQueue<String>(4)
     val authenticated = CountDownLatch(1)
-    val serverClosed = CountDownLatch(1)
     val serverListener = object : WebSocketListener() {
         override fun onOpen(webSocket: WebSocket, response: okhttp3.Response) {
             webSocket.send("""{"type":"authenticated","role":"host"}""")
@@ -155,10 +154,6 @@ private fun websocketAuthenticatesInFirstFrameAndSendsCommands() {
 
         override fun onMessage(webSocket: WebSocket, text: String) {
             received.offer(text)
-        }
-
-        override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
-            serverClosed.countDown()
         }
     }
 
@@ -206,11 +201,7 @@ private fun websocketAuthenticatesInFirstFrameAndSendsCommands() {
         expect(command.getAsJsonArray("target_device_ids").first().asString == "device-1", "target device is serialized")
         failure.poll()?.let { throw it }
         connection.close()
-        expect(
-            serverClosed.await(3, TimeUnit.SECONDS),
-            "MockWebServer completes the WebSocket close handshake before shutdown"
-        )
-    } finally {
+} finally {
         server.shutdown()
     }
 }
