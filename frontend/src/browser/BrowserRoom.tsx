@@ -18,6 +18,15 @@ interface PeerView {
   jitterBufferMs: number;
   bitrateKbps: number;
   clock: ClockFit | null;
+  position: { x: number; y: number };
+  trim: number;
+  volume: number;
+}
+
+interface ChatMessage {
+  peerId: string;
+  message: string;
+  sentAt: number;
 }
 
 interface SignalPayload {
@@ -36,6 +45,9 @@ interface HostPeer {
   statsTimer: number | null;
   lastBytes: number;
   lastStatsAt: number;
+  position: { x: number; y: number };
+  trim: number;
+  volume: number;
 }
 
 interface SpeakerPeer {
@@ -45,6 +57,8 @@ interface SpeakerPeer {
   pendingCandidates: RTCIceCandidateInit[];
   context: AudioContext;
   gain: GainNode | null;
+  volumeGain: GainNode | null;
+  lowPass: BiquadFilterNode | null;
   source: MediaStreamAudioSourceNode | null;
   samples: ClockProbeSample[];
   stableStreak: number;
@@ -136,6 +150,9 @@ function peerView(peer: HostPeer): PeerView {
     jitterBufferMs: 0,
     bitrateKbps: 0,
     clock: peer.clock,
+    position: peer.position,
+    trim: peer.trim,
+    volume: peer.volume,
   };
 }
 
@@ -155,6 +172,11 @@ export default function BrowserRoom() {
   const [speakerStreak, setSpeakerStreak] = useState(0);
   const [scheduled, setScheduled] = useState(false);
   const [isSecure, setIsSecure] = useState(true);
+  const [spatialEnabled, setSpatialEnabled] = useState(false);
+  const [listenerPosition, setListenerPosition] = useState({ x: 50, y: 50 });
+  const [lowPassFrequency, setLowPassFrequency] = useState(20_000);
+  const [chatMessages, setChatMessages] = useState<ChatMessage[]>([]);
+  const [chatDraft, setChatDraft] = useState('');
 
   const roleRef = useRef<Role>('idle');
   const socketRef = useRef<WebSocket | null>(null);
@@ -196,6 +218,28 @@ export default function BrowserRoom() {
     setHostPeers((current) => current.map((peer) =>
       peer.id === peerId ? { ...peer, ...patch } : peer));
   }, []);
+
+  const applyPeerVolume = useCallback((peer: HostPeer) => {
+    const distance = Math.hypot(
+      peer.position.x - listenerPosition.x,
+      peer.position.y - listenerPosition.y,
+    );
+    const spatialGain = spatialEnabled ? Math.max(0.05, 1 - distance / 82) : 1;
+    const volume = Math.max(0, Math.min(1, peer.trim * spatialGain));
+    peer.volume = volume;
+    if (peer.channel) sendJson(peer.channel, { type: 'set-volume', volume });
+    patchHostPeer(peer.id, { trim: peer.trim, volume });
+  }, [listenerPosition, patchHostPeer, spatialEnabled]);
+
+  useEffect(() => {
+    for (const peer of hostPeersRef.current.values()) applyPeerVolume(peer);
+  }, [applyPeerVolume]);
+
+  useEffect(() => {
+    for (const peer of hostPeersRef.current.values()) {
+      if (peer.channel) sendJson(peer.channel, { type: 'set-low-pass', frequency: lowPassFrequency });
+    }
+  }, [lowPassFrequency]);
 
   const sendSignal = useCallback((targetPeerId: string, payload: SignalPayload) => {
     const socket = socketRef.current;
