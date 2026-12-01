@@ -12,6 +12,36 @@ SAMPLE_RATE_HZ = 48_000
 CHANNELS = 2
 CHUNK_FRAMES = 960
 PCM_CHUNK_BYTES = CHUNK_FRAMES * CHANNELS * 2
+INDEXED_PCM_MAGIC = b"SYPC"
+INDEXED_PCM_VERSION = 1
+INDEXED_PCM_TOPIC = "syncinit.pcm.v1"
+INDEXED_PCM_HEADER = __import__("struct").Struct("<4sHHQ")
+INDEXED_PCM_PACKET_BYTES = INDEXED_PCM_HEADER.size + PCM_CHUNK_BYTES
+
+
+def encode_indexed_pcm_packet(first_sample_index: int, pcm16le: bytes) -> bytes:
+    if first_sample_index < 0 or first_sample_index % CHUNK_FRAMES:
+        raise ValueError("invalid_first_sample_index")
+    if len(pcm16le) != PCM_CHUNK_BYTES:
+        raise ValueError("invalid_pcm_chunk_size")
+    return INDEXED_PCM_HEADER.pack(
+        INDEXED_PCM_MAGIC, INDEXED_PCM_VERSION, CHUNK_FRAMES, first_sample_index
+    ) + pcm16le
+
+
+def decode_indexed_pcm_packet(packet: bytes) -> tuple[int, bytes]:
+    if len(packet) != INDEXED_PCM_PACKET_BYTES:
+        raise ValueError("invalid_indexed_pcm_packet_size")
+    magic, version, frame_count, first_sample_index = INDEXED_PCM_HEADER.unpack_from(packet)
+    if magic != INDEXED_PCM_MAGIC:
+        raise ValueError("invalid_indexed_pcm_magic")
+    if version != INDEXED_PCM_VERSION:
+        raise ValueError("unsupported_indexed_pcm_version")
+    if frame_count != CHUNK_FRAMES:
+        raise ValueError("invalid_indexed_pcm_frame_count")
+    if first_sample_index % CHUNK_FRAMES:
+        raise ValueError("invalid_first_sample_index")
+    return first_sample_index, packet[INDEXED_PCM_HEADER.size:]
 
 
 class LiveKitNotConfigured(RuntimeError):
@@ -76,7 +106,7 @@ class LiveKitPcmPublisher:
                     room=room_name,
                     can_publish=True,
                     can_subscribe=False,
-                    can_publish_data=False,
+                    can_publish_data=True,
                 )
             )
             .to_jwt()
@@ -112,6 +142,26 @@ class LiveKitPcmPublisher:
         )
         self._published = True
         self._started = True
+
+    async def publish_indexed_pcm(self, first_sample_index: int, pcm16le: bytes) -> None:
+        if not self._started or self._source is None:
+            raise RuntimeError("publisher_not_started")
+        packet = encode_indexed_pcm_packet(first_sample_index, pcm16le)
+        publish_result = await self._room.local_participant.publish_data(
+            packet,
+            reliable=True,
+            topic=INDEXED_PCM_TOPIC,
+        )
+        if publish_result is not None and hasattr(publish_result, "is_failure"):
+            if publish_result.is_failure:
+                raise RuntimeError("livekit_indexed_pcm_publish_failed")
+        frame = rtc.AudioFrame(
+            data=pcm16le,
+            sample_rate=SAMPLE_RATE_HZ,
+            num_channels=CHANNELS,
+            samples_per_channel=CHUNK_FRAMES,
+        )
+        await self._source.capture_frame(frame)
 
     async def publish(self, pcm16le: bytes) -> None:
         if not self._started or self._source is None:
