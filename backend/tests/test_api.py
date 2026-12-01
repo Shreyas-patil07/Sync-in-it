@@ -1,4 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
+import time
+
 from fastapi.testclient import TestClient
 
 from app.livekit_media import PCM_CHUNK_BYTES, encode_indexed_pcm_packet
@@ -286,6 +288,9 @@ def test_playback_starts_with_first_ready_speaker_and_late_speaker_joins_current
             pcm = bytes(PCM_CHUNK_BYTES)
             for sample_index in (0, 960, 1920):
                 media_socket.send_bytes(encode_indexed_pcm_packet(sample_index, pcm))
+            deadline = time.monotonic() + 1.0
+            while len(published_frames) < 3 and time.monotonic() < deadline:
+                time.sleep(0.01)
             assert [index for index, _ in published_frames] == [0, 960, 1920]
 
             # Joining after the start boundary is now permitted.
