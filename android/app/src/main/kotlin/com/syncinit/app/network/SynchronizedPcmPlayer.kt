@@ -12,6 +12,8 @@ import java.io.Closeable
 import java.io.IOException
 import java.util.TreeMap
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.locks.ReentrantLock
+import kotlin.concurrent.withLock
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
@@ -44,7 +46,8 @@ internal class SynchronizedPcmPlayer(
     private val remoteTrackRef = AtomicReference<RemoteAudioTrack?>(null)
     private val outputRef = AtomicReference<PlatformAudioTrack?>(null)
 
-    private val bufferLock = Object()
+    private val bufferLock = ReentrantLock()
+    private val bufferChanged = bufferLock.newCondition()
     private val bufferedChunks = TreeMap<Long, ByteArray>()
     private var bufferedBytes = 0L
     private var nextWriteSampleIndex: Long? = null
@@ -118,7 +121,7 @@ internal class SynchronizedPcmPlayer(
         }
 
         var overflow = false
-        synchronized(bufferLock) {
+        bufferLock.withLock {
             if (closed.get() || cancelled.get() || failure.get() != null) return
             lastPacketReceivedAtNs = System.nanoTime()
 
@@ -168,7 +171,7 @@ internal class SynchronizedPcmPlayer(
             } else if (bufferedBytes > MAX_BUFFERED_BYTES) {
                 overflow = true
             }
-            bufferLock.notifyAll()
+            bufferChanged.signalAll()
         }
 
         if (firstPcmStatusSent.compareAndSet(false, true)) {
@@ -207,12 +210,12 @@ internal class SynchronizedPcmPlayer(
             "a synchronized playback schedule is already armed"
         }
 
-        synchronized(bufferLock) {
+        bufferLock.withLock {
             scheduledStartSampleIndex = startSampleIndex
             nextWriteSampleIndex = startSampleIndex
             discardBeforeSampleLocked(startSampleIndex)
             gapStartedAtNs = 0L
-            bufferLock.notifyAll()
+            bufferChanged.signalAll()
         }
         onStatus("Playback armed · source sample $startSampleIndex at the shared clock target.")
 
@@ -256,7 +259,7 @@ internal class SynchronizedPcmPlayer(
     fun cancelScheduledPlayback() {
         cancelled.set(true)
         schedulerThread?.interrupt()
-        synchronized(bufferLock) { bufferLock.notifyAll() }
+        bufferLock.withLock { bufferChanged.signalAll() }
         if (!playbackStarted.get()) onStatus("Synchronized playback schedule cancelled.")
     }
 
@@ -323,7 +326,7 @@ internal class SynchronizedPcmPlayer(
 
     private fun takeNextChunk(): ByteArray? {
         var timeoutError: IOException? = null
-        val result = synchronized(bufferLock) {
+        val result = bufferLock.withLock {
             while (!closed.get() && !cancelled.get() && failure.get() == null) {
                 val expected = nextWriteSampleIndex
                 if (expected != null) {
@@ -332,7 +335,7 @@ internal class SynchronizedPcmPlayer(
                         bufferedBytes -= pcm.size
                         nextWriteSampleIndex = expected + pcm.size / BYTES_PER_FRAME
                         gapStartedAtNs = 0L
-                        bufferLock.notifyAll()
+                        bufferChanged.signalAll()
                         return@synchronized pcm
                     }
 
@@ -355,7 +358,7 @@ internal class SynchronizedPcmPlayer(
                         }
                     }
                 }
-                bufferLock.wait(WAIT_FOR_FRAME_MS)
+                bufferChanged.await(WAIT_FOR_FRAME_MS, TimeUnit.MILLISECONDS)
             }
             null
         }
@@ -365,7 +368,7 @@ internal class SynchronizedPcmPlayer(
 
     private fun pendingFramesBeforePlayback(): Long {
         val submittedBytes = writtenBytes.get() + pendingWriteBytes.get()
-        val queuedFrames = synchronized(bufferLock) { contiguousBufferedFramesLocked() }
+        val queuedFrames = bufferLock.withLock { contiguousBufferedFramesLocked() }
         return submittedBytes / BYTES_PER_FRAME + queuedFrames
     }
 
@@ -374,7 +377,7 @@ internal class SynchronizedPcmPlayer(
         val playedFrames = output.playbackHeadPosition.toLong() and 0xffff_ffffL
         val outputPendingFrames = max(0L, totalWrittenFrames - playedFrames)
         val appPendingFrames = pendingWriteBytes.get() / BYTES_PER_FRAME +
-            synchronized(bufferLock) { contiguousBufferedFramesLocked() }
+            bufferLock.withLock { contiguousBufferedFramesLocked() }
         return outputPendingFrames + appPendingFrames
     }
 
@@ -460,10 +463,10 @@ internal class SynchronizedPcmPlayer(
     override fun close() {
         if (!closed.compareAndSet(false, true)) return
         cancelled.set(true)
-        synchronized(bufferLock) {
+        bufferLock.withLock {
             bufferedChunks.clear()
             bufferedBytes = 0L
-            bufferLock.notifyAll()
+            bufferChanged.signalAll()
         }
         schedulerThread?.interrupt()
         driftThread?.interrupt()
