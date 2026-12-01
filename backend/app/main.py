@@ -792,12 +792,27 @@ def create_app(database_path: str | Path | None = None) -> FastAPI:
 
     @app.post("/api/v1/sessions/{session_id}/playback/schedule")
     async def schedule_playback(session_id: str, host=Depends(require_host)):
+        with database.connect() as db:
+            session = db.execute(
+                "SELECT playback_started_at FROM sessions WHERE id = ?",
+                (session_id,),
+            ).fetchone()
+        if session and session["playback_started_at"] is not None:
+            raise HTTPException(status_code=409, detail="playback_already_scheduled")
+
         connected = await manager.connected_devices(session_id)
         if not connected:
             raise HTTPException(status_code=409, detail="no_connected_speakers")
 
         schedule = await schedule_ready_speakers(session_id, activate=True)
         if schedule is None:
+            with database.connect() as db:
+                session = db.execute(
+                    "SELECT playback_started_at FROM sessions WHERE id = ?",
+                    (session_id,),
+                ).fetchone()
+            if session and session["playback_started_at"] is not None:
+                raise HTTPException(status_code=409, detail="playback_already_scheduled")
             raise HTTPException(status_code=409, detail="speakers_not_ready")
         return schedule
 
