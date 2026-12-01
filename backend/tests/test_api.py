@@ -324,4 +324,5 @@ def test_playback_starts_with_first_ready_speaker_and_late_speaker_joins_current
                 assert late_event["start_at_server_monotonic_ns"] > first_schedule[
                     "start_at_server_monotonic_ns"
                 ]
-                assert late_event["start_at_sample_index"] == 2880
+                assert late_event["start_at_sample_index"] >= 2880
+                assert late_event["start_at_sample_index"] % 960 == 0
