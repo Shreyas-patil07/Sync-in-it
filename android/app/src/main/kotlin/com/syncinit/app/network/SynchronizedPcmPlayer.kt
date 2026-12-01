@@ -591,7 +591,7 @@ internal class SynchronizedPcmPlayer(
         const val NANOS_PER_SECOND = 1_000_000_000L
         const val MAX_OUTPUT_LATENCY_NS = 250_000_000L
         const val OUTPUT_LATENCY_PROBE_TIMEOUT_NS = 350_000_000L
-        const val OUTPUT_LATENCY_POLL_INTERVAL_NS = 10_000_000L
+        const val OUTPUT_LATENCY_POLL_INTERVAL_NS = 20_000_000L
         const val OUTPUT_LATENCY_SAMPLE_COUNT = 3
         const val DATA_GAP_TIMEOUT_NS = 750_000_000L
         const val DRIFT_SAMPLE_INTERVAL_MS = 1_000L
