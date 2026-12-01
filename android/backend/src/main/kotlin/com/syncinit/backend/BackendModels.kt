@@ -76,6 +76,7 @@ data class BackendHeartbeat(
 
 data class BackendPlaybackSchedule(
     val startAtServerMonotonicNs: Long,
+    val startAtSampleIndex: Long,
     val speakerCount: Int
 )
 
