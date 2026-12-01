@@ -206,7 +206,7 @@ function schedulePlay(room, socket, trackId, trackPositionSeconds, requestId) {
     delayMs: target - Date.now(),
   };
   broadcast(room, payload);
-  send(socket, { type: 'play-scheduled', requestId, ...payload });
+  send(socket, { ...payload, type: 'play-scheduled', requestId });
 }
 
 function schedulePause(room, socket, requestId) {
@@ -230,7 +230,7 @@ function schedulePause(room, socket, requestId) {
     serverTimeToExecute: target,
   };
   broadcast(room, payload);
-  send(socket, { type: 'pause-scheduled', requestId, ...payload });
+  send(socket, { ...payload, type: 'pause-scheduled', requestId });
 }
 
 function createTrack(room, file, contentType, filename) {
@@ -614,7 +614,7 @@ function handleMessage(socket, message) {
     room.playback = { status: 'paused', trackId, trackPositionSeconds: position, serverTimeToExecute: target };
     const payload = { type: 'schedule-pause', actionId: randomUUID(), trackId, trackPositionSeconds: position, serverTimeToExecute: target };
     broadcast(room, payload);
-    send(socket, { type: 'pause-scheduled', requestId, ...payload });
+    send(socket, { ...payload, type: 'pause-scheduled', requestId });
     return;
   }
 
