@@ -109,15 +109,15 @@ test('upload, shared readiness and scheduled playback work end-to-end', async (t
 
   send(host, { type: 'create-room', username: 'Host laptop' });
   const created = await nextMessage(host, 'room-created');
-  assert.match(created.roomCode, /^[A-Z2-9]{8}$/);
+  assert.match(created.snapshot.roomCode, /^[A-Z2-9]{8}$/);
   assert.equal(typeof created.hostToken, 'string');
 
-  send(speaker, { type: 'join-room', roomCode: created.roomCode, username: 'Speaker phone' });
+  send(speaker, { type: 'join-room', roomCode: created.snapshot.roomCode, username: 'Speaker phone' });
   const joined = await nextMessage(speaker, 'room-joined');
-  assert.equal(joined.snapshot.roomCode, created.roomCode);
+  assert.equal(joined.snapshot.roomCode, created.snapshot.roomCode);
   await nextMessage(host, 'peer-joined');
 
-  const unauthorized = await fetch(baseUrl + '/upload/' + created.roomCode, {
+  const unauthorized = await fetch(baseUrl + '/upload/' + created.snapshot.roomCode, {
     method: 'POST',
     headers: { 'content-type': 'audio/wav', origin },
     body: Buffer.from('invalid'),
@@ -125,7 +125,7 @@ test('upload, shared readiness and scheduled playback work end-to-end', async (t
   assert.equal(unauthorized.status, 403);
 
   const audioBytes = Buffer.from('RIFF-SYNC-IN-IT-TEST-AUDIO');
-  const upload = await fetch(baseUrl + '/upload/' + created.roomCode, {
+  const upload = await fetch(baseUrl + '/upload/' + created.snapshot.roomCode, {
     method: 'POST',
     headers: {
       authorization: 'Bearer ' + created.hostToken,
@@ -202,14 +202,14 @@ test('Host departure closes the room and frees joined clients', async (t) => {
   t.after(async () => Promise.all([close(host), close(speaker)]));
   send(host, { type: 'create-room', username: 'Host' });
   const created = await nextMessage(host, 'room-created');
-  send(speaker, { type: 'join-room', roomCode: created.roomCode });
+  send(speaker, { type: 'join-room', roomCode: created.snapshot.roomCode });
   await nextMessage(speaker, 'room-joined');
   await close(host);
   const closed = await nextMessage(speaker, 'room-closed');
   assert.equal(closed.reason, 'host-left');
   send(speaker, { type: 'create-room', username: 'New host' });
   const recreated = await nextMessage(speaker, 'room-created');
-  assert.match(recreated.roomCode, /^[A-Z2-9]{8}$/);
+  assert.match(recreated.snapshot.roomCode, /^[A-Z2-9]{8}$/);
 });
 
 test('rejects untrusted WebSocket origins', async () => {
