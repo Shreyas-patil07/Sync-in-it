@@ -370,6 +370,10 @@ class BackendApiClient(
                 }
             }
 
+            override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
+                webSocket.close(code, reason)
+            }
+
             override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
                 val status = response?.code?.let { " (HTTP $it)" }.orEmpty()
                 listener.onFailure(IOException("Backend WebSocket failed$status", t))
