@@ -165,6 +165,7 @@ export default function BrowserRoom() {
   const hostElementSourceRef = useRef<MediaElementAudioSourceNode | null>(null);
   const hostDestinationRef = useRef<MediaStreamAudioDestinationNode | null>(null);
   const hostAudioRef = useRef<HTMLAudioElement>(null);
+  const speakerContextRef = useRef<AudioContext | null>(null);
   const fileUrlRef = useRef('');
   const cleanupRef = useRef(false);
 
@@ -235,6 +236,10 @@ export default function BrowserRoom() {
       void speaker.context.close();
       speakerRef.current = null;
     }
+    if (speakerContextRef.current) {
+      void speakerContextRef.current.close();
+      speakerContextRef.current = null;
+    }
 
     hostStreamRef.current?.getTracks().forEach((track) => track.stop());
     hostStreamRef.current = null;
@@ -275,6 +280,10 @@ export default function BrowserRoom() {
       speaker.gain?.disconnect();
       speaker.source?.disconnect();
       void speaker.context.close();
+    }
+    if (speakerContextRef.current) {
+      void speakerContextRef.current.close();
+      speakerContextRef.current = null;
     }
     hostStreamRef.current?.getTracks().forEach((track) => track.stop());
     if (hostAudioRef.current) hostAudioRef.current.pause();
@@ -640,7 +649,9 @@ export default function BrowserRoom() {
 
   const createSpeakerPeer = useCallback((hostPeerId: string) => {
     if (speakerRef.current) return;
-    const context = new AudioContext({ latencyHint: 'interactive' });
+    const context = speakerContextRef.current ?? new AudioContext({ latencyHint: 'interactive' });
+    speakerContextRef.current = null;
+    void context.resume().catch(() => undefined);
     const pc = new RTCPeerConnection({ iceServers: ICE_SERVERS });
     const speaker: SpeakerPeer = {
       hostPeerId,
@@ -912,14 +923,17 @@ export default function BrowserRoom() {
       }
       const context = new AudioContext({ latencyHint: 'interactive' });
       await context.resume();
+      speakerContextRef.current = context;
       const socket = await openSignaling();
       updateRole('speaker');
       setJoinCode(code);
       socket.send(JSON.stringify({ type: 'join-room', roomCode: code }));
       setStatus('Joining the room…');
-      // The Speaker context is created from the Join button gesture so playback is allowed later.
-      speakerContextRef.current = context;
     } catch (cause) {
+      if (speakerContextRef.current) {
+        await speakerContextRef.current.close().catch(() => undefined);
+        speakerContextRef.current = null;
+      }
       setError(cause instanceof Error ? cause.message : 'Could not join the room.');
       setStatus('Join failed.');
     } finally {
@@ -929,11 +943,6 @@ export default function BrowserRoom() {
 
   const hostReadyCount = hostPeers.filter((peer) => peer.ready).length;
   const allHostPeersReady = hostPeers.length > 0 && hostReadyCount === hostPeers.length;
-  const speakerContextRef = useRef<AudioContext | null>(null);
-
-  // The context is created in the Join gesture. createSpeakerPeer consumes it once the room response arrives.
-  const createSpeakerPeerWithContext = createSpeakerPeer;
-  void createSpeakerPeerWithContext;
 
   async function startGroup() {
     const notReady = hostPeers.filter((peer) => !peer.ready || peer.channel !== 'open');
@@ -972,6 +981,15 @@ export default function BrowserRoom() {
         </div>
         <div className="browser-room-layout">
           <section className="browser-room-panel browser-room-main">
+            {sourceMode === 'file' && fileUrl && (
+              <div className="browser-host-player">
+                <div className="browser-host-player-heading">
+                  <span>HOST PLAYER</span>
+                  <small>{audioFile?.name ?? 'Local audio'}</small>
+                </div>
+                <audio ref={hostAudioRef} controls src={fileUrl} />
+              </div>
+            )}
             {role === 'idle' && (
               <>
                 <div className="browser-room-role-grid">
@@ -1003,7 +1021,7 @@ export default function BrowserRoom() {
                       <label htmlFor="browser-audio-file">Audio file</label>
                       <input id="browser-audio-file" type="file" accept="audio/*" onChange={(event) => setAudioFile(event.target.files?.[0] ?? null)} />
                       {audioFile && <small className="browser-field-hint">{audioFile.name}</small>}
-                      <audio ref={hostAudioRef} className="browser-host-audio" controls src={fileUrl || undefined} />
+
                     </div>
                   )}
                   {sourceMode === 'microphone' && (
