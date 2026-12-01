@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
-import BrowserRoom from './browser/BrowserRoom';
+import BrowserRoom from './browser/BeatSyncRoom';
 
 const REPO = 'https://github.com/Shreyas-patil07/Sync-in-it';
 const DOCS = REPO + '/tree/main/docs';
