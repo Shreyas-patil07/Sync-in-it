@@ -183,9 +183,12 @@ def test_session_clock_requires_valid_session_credentials(tmp_path):
     )
 
     assert host_clock.status_code == 200
-    assert host_clock.json()["server_monotonic_ns"] > 0
     assert speaker_clock.status_code == 200
-    assert speaker_clock.json()["server_monotonic_ns"] > 0
+    for response in (host_clock, speaker_clock):
+        payload = response.json()
+        assert payload["server_receive_monotonic_ns"] > 0
+        assert payload["server_send_monotonic_ns"] >= payload["server_receive_monotonic_ns"]
+        assert payload["server_monotonic_ns"] == payload["server_send_monotonic_ns"]
     assert invalid_clock.status_code == 401
 
 
