@@ -3,6 +3,7 @@ package com.syncinit.app.network
 
 import android.media.AudioAttributes
 import android.media.AudioFormat
+import android.media.AudioTimestamp
 import android.media.AudioTrack as PlatformAudioTrack
 import android.os.Build
 import android.os.Process
@@ -43,6 +44,8 @@ internal class SynchronizedPcmPlayer(
     private val failure = AtomicReference<Throwable?>(null)
     private val writtenBytes = AtomicLong(0L)
     private val pendingWriteBytes = AtomicLong(0L)
+    private val outputLatencyNs = AtomicLong(0L)
+    private val playbackHeadStartPosition = AtomicLong(0L)
     private val remoteTrackRef = AtomicReference<RemoteAudioTrack?>(null)
     private val outputRef = AtomicReference<PlatformAudioTrack?>(null)
 
@@ -202,7 +205,7 @@ internal class SynchronizedPcmPlayer(
 
         val offsetNs = serverMinusLocalClockOffsetNs.get()
         check(offsetNs != Long.MIN_VALUE) { "shared clock estimate is unavailable" }
-        val localTargetNs = serverStartAtNs - offsetNs
+        val localTargetNs = serverStartAtNs - offsetNs - outputLatencyNs.get()
         check(localTargetNs - System.nanoTime() >= MINIMUM_SCHEDULE_LEAD_NS) {
             "playback schedule arrived too late to arm the local audio output"
         }
@@ -242,6 +245,9 @@ internal class SynchronizedPcmPlayer(
                             "Check the Host uplink and Speaker network before retrying."
                     )
                 }
+                playbackHeadStartPosition.set(
+                    output.playbackHeadPosition.toLong() and 0xffff_ffffL
+                )
                 output.play()
                 playbackStarted.set(true)
                 onPlaybackStarted()
@@ -374,7 +380,10 @@ internal class SynchronizedPcmPlayer(
 
     private fun pendingFramesDuringPlayback(output: PlatformAudioTrack): Long {
         val totalWrittenFrames = writtenBytes.get() / BYTES_PER_FRAME
-        val playedFrames = output.playbackHeadPosition.toLong() and 0xffff_ffffL
+        val rawPlayedFrames = output.playbackHeadPosition.toLong() and 0xffff_ffffL
+        val playedFrames = (
+            rawPlayedFrames - playbackHeadStartPosition.get()
+            ) and 0xffff_ffffL
         val outputPendingFrames = max(0L, totalWrittenFrames - playedFrames)
         val appPendingFrames = pendingWriteBytes.get() / BYTES_PER_FRAME +
             bufferLock.withLock { contiguousBufferedFramesLocked() }
@@ -449,7 +458,91 @@ internal class SynchronizedPcmPlayer(
             output.release()
             throw IOException("Android AudioTrack failed to initialize")
         }
+        outputLatencyNs.set(measureOutputLatencyNs(output))
         return output
+    }
+
+    /**
+     * Measures frame-zero presentation delay using a muted silence probe.
+     * AudioTimestamp uses the monotonic clock, so it can be compared with System.nanoTime().
+     * A route without stable timestamps falls back to uncompensated scheduling.
+     */
+    private fun measureOutputLatencyNs(output: PlatformAudioTrack): Long {
+        val silence = ByteArray(SAMPLE_RATE_HZ / 5 * BYTES_PER_FRAME)
+        var latencyNs = 0L
+        var calibrationStarted = false
+        try {
+            output.setVolume(0f)
+            var written = 0
+            while (written < silence.size && !closed.get()) {
+                val count = output.write(
+                    silence,
+                    written,
+                    silence.size - written,
+                    PlatformAudioTrack.WRITE_BLOCKING
+                )
+                if (count < 0) throw IOException("AudioTrack calibration write failed: $count")
+                if (count == 0) {
+                    Thread.yield()
+                } else {
+                    written += count
+                }
+            }
+            if (written != silence.size || closed.get()) return 0L
+
+            val playRequestedNs = System.nanoTime()
+            output.play()
+            calibrationStarted = true
+            val timestamp = AudioTimestamp()
+            var lastFramePosition = -1L
+            val estimates = ArrayList<Long>(OUTPUT_LATENCY_SAMPLE_COUNT)
+            val deadlineNs = playRequestedNs + OUTPUT_LATENCY_PROBE_TIMEOUT_NS
+            while (
+                !closed.get() &&
+                System.nanoTime() < deadlineNs &&
+                estimates.size < OUTPUT_LATENCY_SAMPLE_COUNT
+            ) {
+                if (output.getTimestamp(timestamp)) {
+                    val framePosition = timestamp.framePosition
+                    val timestampNs = timestamp.nanoTime
+                    if (framePosition > lastFramePosition && framePosition > 0L && timestampNs > 0L) {
+                        val frameOffsetNs = (
+                            framePosition.toDouble() * NANOS_PER_SECOND / SAMPLE_RATE_HZ
+                            ).toLong()
+                        val frameZeroPresentationNs = timestampNs - frameOffsetNs
+                        val estimateNs = frameZeroPresentationNs - playRequestedNs
+                        if (estimateNs in 0L..MAX_OUTPUT_LATENCY_NS) {
+                            estimates += estimateNs
+                        }
+                        lastFramePosition = framePosition
+                    }
+                }
+                LockSupport.parkNanos(OUTPUT_LATENCY_POLL_INTERVAL_NS)
+            }
+            if (estimates.isNotEmpty()) {
+                latencyNs = estimates.sorted()[estimates.size / 2]
+            }
+        } catch (error: Exception) {
+            onStatus(
+                "Audio output latency probe unavailable · using uncompensated route timing: " +
+                    (error.message ?: error.javaClass.simpleName)
+            )
+        } finally {
+            if (calibrationStarted) runCatching { output.pause() }
+            runCatching { output.flush() }
+            runCatching { output.setVolume(1f) }
+        }
+
+        if (latencyNs > 0L) {
+            onStatus(
+                "Audio output latency calibrated · \${latencyNs / 1_000_000L} ms compensation."
+            )
+        } else {
+            onStatus(
+                "Audio output timestamp unavailable · output-latency compensation disabled."
+            )
+        }
+        return latencyNs
     }
 
     private fun fail(error: Throwable) {
@@ -493,8 +586,13 @@ internal class SynchronizedPcmPlayer(
         const val MINIMUM_SCHEDULE_LEAD_NS = 250_000_000L
         const val MIN_START_BUFFER_FRAMES = SAMPLE_RATE_HZ * 7L / 2L
         const val TARGET_PENDING_FRAMES = SAMPLE_RATE_HZ * 9L / 2L
-        const val MAX_PARK_NS = 10_000_000L
+        const val MAX_PARK_NS = 1_000_000L
         const val WAIT_FOR_FRAME_MS = 25L
+        const val NANOS_PER_SECOND = 1_000_000_000L
+        const val MAX_OUTPUT_LATENCY_NS = 250_000_000L
+        const val OUTPUT_LATENCY_PROBE_TIMEOUT_NS = 350_000_000L
+        const val OUTPUT_LATENCY_POLL_INTERVAL_NS = 10_000_000L
+        const val OUTPUT_LATENCY_SAMPLE_COUNT = 3
         const val DATA_GAP_TIMEOUT_NS = 750_000_000L
         const val DRIFT_SAMPLE_INTERVAL_MS = 1_000L
         const val RATE_CONTROL_GAIN = 0.001
