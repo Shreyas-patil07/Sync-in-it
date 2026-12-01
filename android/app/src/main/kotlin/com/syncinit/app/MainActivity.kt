@@ -718,6 +718,7 @@ class MainActivity : Activity() {
                     context = applicationContext,
                     serverUrl = credentials.serverUrl,
                     participantToken = credentials.participantToken,
+                    sessionId = joined.sessionId,
                     initialServerMinusLocalClockOffsetNs = initialClockOffsetNs,
                     refreshServerMinusLocalClockOffsetNs = {
                         backendApi.estimateServerClockOffsetNs(
@@ -860,9 +861,12 @@ class MainActivity : Activity() {
                     event.type == "playback.scheduled"
                 ) {
                     val startAtNs = event.longField("start_at_server_monotonic_ns")
+                    val startAtSampleIndex = event.longField("start_at_sample_index")
                     val speaker = speakerBackendSession
-                    if (startAtNs != null && speaker?.sessionId == sessionId) {
-                        speaker.room.schedulePlayback(startAtNs)
+                    if (startAtNs != null && startAtSampleIndex != null &&
+                        speaker?.sessionId == sessionId
+                    ) {
+                        speaker.room.schedulePlayback(startAtNs, startAtSampleIndex)
                     }
                 } else if (role == BackendSessionRole.SPEAKER &&
                     event.type == "playback.cancelled"
@@ -945,7 +949,7 @@ class MainActivity : Activity() {
                         apiError.errorCode == "speakers_not_ready")
                 if (waitingForGroup && hostBackendSession === session && !session.playbackStarted) {
                     postStatus(
-                        "Waiting for all joined Speakers to finish preparing. Playback will start automatically when the group is ready."
+                        "Waiting for the first connected Speaker to become READY. Playback starts without waiting for the rest of the group."
                     )
                     // A second READY event can arrive while the first schedule request is
                     // in flight. Re-check once after releasing the one-shot start guard.
