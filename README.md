@@ -82,3 +82,4 @@ See [v0.9.0 stable release readiness](docs/Release_Readiness_v0.9.0.md) for the 
 - [Backend API and LiveKit media ingress](backend/README.md)
 - [Test results](docs/Test_Results.md)
 - [Architecture decisions](docs/ADR/Architecture_Decisions.md)
+- [Future native Android and iOS app direction](docs/future/Native_Android_iOS_Apps.md) — proposal only
