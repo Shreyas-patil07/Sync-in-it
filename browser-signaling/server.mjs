@@ -373,9 +373,62 @@ async function handleHttp(request, response) {
       json(response, 400, { error: 'empty_audio_file' }, origin);
       return;
     }
-    const originalName = String(request.headers['x-file-name'] ?? 'Audio track')
-      .replace(/[\/\\\u0000-\u001f]/g, '-').trim().slice(0, 140) || 'Audio track';
+    let encodedName = String(request.headers['x-file-name'] ?? 'Audio track');
+    try { encodedName = decodeURIComponent(encodedName); } catch { /* retain raw header */ }
+    const originalName = encodedName.replace(/[\/\\\u0000-\u001f]/g, '-').trim().slice(0, 140) || 'Audio track';
     const track = createTrack(room, body, contentType, originalName);
+    broadcast(room, { type: 'track-added', track });
+    json(response, 201, { track }, origin);
+    return;
+  }
+
+  const musicAddMatch = /^\/music\/add\/([A-Z2-9]{8})$/i.exec(url.pathname);
+  if (request.method === 'POST' && musicAddMatch) {
+    const roomCode = musicAddMatch[1].toUpperCase();
+    const room = rooms.get(roomCode);
+    const auth = String(request.headers.authorization ?? '').replace(/^Bearer\s+/i, '');
+    if (!room || auth.length < 24 || auth !== room.hostToken) {
+      json(response, 403, { error: 'host_authorization_required' }, origin);
+      return;
+    }
+    if (!process.env.PROVIDER_URL) {
+      json(response, 503, { error: 'music_provider_not_configured', message: 'Set PROVIDER_URL to enable provider search and streaming.' }, origin);
+      return;
+    }
+    const body = await readLimitedBody(request, 16 * 1024);
+    const data = JSON.parse(body.toString('utf8'));
+    const trackId = Number(data.trackId);
+    if (!Number.isSafeInteger(trackId) || trackId <= 0) {
+      json(response, 400, { error: 'invalid_track_id' }, origin);
+      return;
+    }
+    const providerUrl = new URL('/api/track', process.env.PROVIDER_URL);
+    providerUrl.searchParams.set('id', String(trackId));
+    const providerResponse = await fetch(providerUrl);
+    if (!providerResponse.ok) {
+      json(response, 502, { error: 'provider_track_failed', message: 'The music provider could not resolve this track.' }, origin);
+      return;
+    }
+    const providerData = await providerResponse.json();
+    const streamUrl = providerData?.data?.url ?? providerData?.url;
+    if (typeof streamUrl !== 'string') {
+      json(response, 502, { error: 'provider_stream_missing' }, origin);
+      return;
+    }
+    const audioResponse = await fetch(streamUrl);
+    if (!audioResponse.ok) {
+      json(response, 502, { error: 'provider_download_failed' }, origin);
+      return;
+    }
+    const audio = Buffer.from(await audioResponse.arrayBuffer());
+    const used = room.tracks.reduce((sum, track) => sum + track.size, 0);
+    if (!audio.length || audio.length > MAX_TRACK_BYTES || used + audio.length > MAX_ROOM_BYTES) {
+      json(response, 413, { error: 'provider_audio_size_invalid' }, origin);
+      return;
+    }
+    const contentType = audioResponse.headers.get('content-type')?.split(';')[0] || 'audio/mpeg';
+    const name = String(data.trackName ?? ('Track ' + trackId)).slice(0, 140);
+    const track = createTrack(room, audio, contentType, name);
     broadcast(room, { type: 'track-added', track });
     json(response, 201, { track }, origin);
     return;
@@ -462,6 +515,7 @@ function handleMessage(socket, message) {
     }
     let roomCode = makeRoomCode();
     while (rooms.has(roomCode)) roomCode = makeRoomCode();
+    client.username = sanitizeName(message.username);
     const token = randomBytes(24).toString('hex');
     const room = {
       code: roomCode,
@@ -545,6 +599,47 @@ function handleMessage(socket, message) {
       currentClient.offsetMs = offset;
       broadcastPeers(room);
     }
+    return;
+  }
+
+  if (message.type === 'seek-paused') {
+    if (!requireMutation(socket)) return;
+    const trackId = String(message.trackId ?? '');
+    if (!room.tracks.some((track) => track.id === trackId)) {
+      sendError(socket, 'track_not_found', 'The selected track is no longer in this room.', requestId);
+      return;
+    }
+    const target = Date.now() + scheduleDelay(room);
+    const position = Math.max(0, Number(message.trackPositionSeconds) || 0);
+    room.playback = { status: 'paused', trackId, trackPositionSeconds: position, serverTimeToExecute: target };
+    const payload = { type: 'schedule-pause', actionId: randomUUID(), trackId, trackPositionSeconds: position, serverTimeToExecute: target };
+    broadcast(room, payload);
+    send(socket, { type: 'pause-scheduled', requestId, ...payload });
+    return;
+  }
+
+  if (message.type === 'remove-track') {
+    if (!requireMutation(socket)) return;
+    const trackId = String(message.trackId ?? '');
+    const trackIndex = room.tracks.findIndex((track) => track.id === trackId);
+    if (trackIndex < 0) {
+      sendError(socket, 'track_not_found', 'That track is not in this room.', requestId);
+      return;
+    }
+    if (room.playback?.trackId === trackId && room.playback.status === 'playing') {
+      const target = Date.now() + scheduleDelay(room);
+      const position = currentTrackPosition(room, target);
+      room.playback = { status: 'paused', trackId, trackPositionSeconds: position, serverTimeToExecute: target };
+      broadcast(room, { type: 'schedule-pause', actionId: randomUUID(), trackId, trackPositionSeconds: position, serverTimeToExecute: target });
+    }
+    room.tracks.splice(trackIndex, 1);
+    audioObjects.delete(trackId);
+    for (const member of room.members) clients.get(member)?.loadedTracks.delete(trackId);
+    if (!room.tracks.some((track) => track.id === room.playback?.trackId)) {
+      room.playback = { status: 'paused', trackId: null, trackPositionSeconds: 0, serverTimeToExecute: Date.now() };
+    }
+    broadcast(room, { type: 'tracks-updated', tracks: room.tracks, removedTrackId: trackId });
+    send(socket, { type: 'ack', requestId });
     return;
   }
 
@@ -734,7 +829,9 @@ webSocketServer.on('connection', (socket, request) => {
     nudgeMs: 0,
     position: { x: 50, y: 50 },
   };
+  client.alive = true;
   clients.set(socket, client);
+  socket.on('pong', () => { client.alive = true; });
   send(socket, { type: 'connected', peerId: client.peerId });
   socket.on('message', (raw) => {
     try { handleMessage(socket, JSON.parse(raw.toString())); }
