@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
+import BrowserRoom from './browser/BrowserRoom';
 
 const REPO = 'https://github.com/Shreyas-patil07/Sync-in-it';
 const DOCS = REPO + '/tree/main/docs';
@@ -14,12 +15,14 @@ const ANDROID_CI = REPO + '/actions/workflows/publish-android-release.yml';
 const DIAGNOSTICS_PR = REPO + '/pull/78';
 const MEASUREMENT_DOC = REPO + '/blob/main/tools/README.md';
 
-type Page = 'home' | 'downloads' | 'not-found';
+type Page = 'home' | 'downloads' | 'browser' | 'not-found';
 type NavigablePage = Exclude<Page, 'not-found'>;
 
 function resolvePage(): Page {
   if (window.location.pathname === '/') return 'home';
-  if (window.location.pathname.replace(/\/$/, '') === '/downloads') return 'downloads';
+  const path = window.location.pathname.replace(/\/$/, '') || '/';
+  if (path === '/downloads') return 'downloads';
+  if (path === '/browser') return 'browser';
   return 'not-found';
 }
 
@@ -31,7 +34,7 @@ function usePage(): [Page, (page: NavigablePage) => void] {
     return () => window.removeEventListener('popstate', onPopState);
   }, []);
   const navigate = (next: NavigablePage) => {
-    const path = next === 'downloads' ? '/downloads' : '/';
+    const path = next === 'downloads' ? '/downloads' : next === 'browser' ? '/browser' : '/';
     if (window.location.pathname !== path) window.history.pushState({}, '', path);
     setPage(next);
     window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -54,6 +57,7 @@ function Header({ page, navigate }: { page: Page; navigate: (page: NavigablePage
     <nav id="primary-navigation" className="nav-links action-island" aria-label="Primary navigation">
       <a href="/" onClick={(event) => { event.preventDefault(); go('home'); }} aria-current={page === 'home' ? 'page' : undefined}>Overview</a>
       <a href="/downloads" onClick={(event) => { event.preventDefault(); go('downloads'); }} aria-current={page === 'downloads' ? 'page' : undefined}>Downloads</a>
+      <a className="nav-browser" href="/browser" onClick={(event) => { event.preventDefault(); go('browser'); }} aria-current={page === 'browser' ? 'page' : undefined}>Browser Studio</a>
       <a className="nav-source" href={REPO} target="_blank" rel="noreferrer">GitHub <span aria-hidden="true">↗</span></a>
     </nav>
   </>;
@@ -267,7 +271,7 @@ function Footer({ navigate }: { navigate: (page: NavigablePage) => void }) {
       <div className="footer-brand"><Brand compact /><p>Local audio. Shared time.<br />Android engineering preview {VERSION}.<br />Physical READY validation is in progress.</p></div>
       <div className="footer-columns">
         <div><span>RESOURCES</span><a href={STATUS_DOC} target="_blank" rel="noreferrer">Current implementation status</a><a href={DOCS} target="_blank" rel="noreferrer">Full documentation</a><a href={REPO + '/blob/main/LICENSE'} target="_blank" rel="noreferrer">Code license</a><a href={REPO + '/blob/main/LICENSE-DOCS'} target="_blank" rel="noreferrer">Documentation license</a></div>
-        <div><span>PROJECT</span><a href="/downloads" onClick={(event) => { event.preventDefault(); navigate('downloads'); }}>Downloads</a><a href={RELEASES} target="_blank" rel="noreferrer">Releases</a><a href={REPO} target="_blank" rel="noreferrer">GitHub ↗</a></div>
+        <div><span>PROJECT</span><a href="/downloads" onClick={(event) => { event.preventDefault(); navigate('downloads'); }}>Downloads</a><a href="/browser" onClick={(event) => { event.preventDefault(); navigate('browser'); }}>Browser Studio</a><a href={RELEASES} target="_blank" rel="noreferrer">Releases</a><a href={REPO} target="_blank" rel="noreferrer">GitHub ↗</a></div>
       </div>
     </div>
     <div className="shell footer-bottom"><span>© 2026 Sync In It</span><span>M0 CI passing · Android READY gate under investigation · acoustic sync unverified</span></div>
@@ -329,6 +333,7 @@ export default function App() {
     const titles: Record<Page, string> = {
       home: 'Sync In It — Many phones. One shared moment.',
       downloads: 'Downloads — Sync In It',
+      browser: 'Browser Studio — Sync In It',
       'not-found': 'Page not found — Sync In It',
     };
     document.title = titles[page];
@@ -356,6 +361,7 @@ export default function App() {
     <Header page={page} navigate={navigate} />
     {page === 'home' && <Home />}
     {page === 'downloads' && <Downloads navigate={navigate} />}
+    {page === 'browser' && <BrowserRoom />}
     {page === 'not-found' && <NotFound navigate={navigate} />}
     <Footer navigate={navigate} />
   </div>;
