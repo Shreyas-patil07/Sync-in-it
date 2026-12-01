@@ -150,6 +150,15 @@ test('upload, shared readiness and scheduled playback work end-to-end', async (t
   assert.equal(typeof ntp.t1, 'number');
   assert.equal(typeof ntp.t2, 'number');
 
+  send(host, { type: 'set-metronome', enabled: true, bpm: 100 });
+  const [hostMetronome, speakerMetronome] = await Promise.all([
+    nextMessage(host, 'metronome'),
+    nextMessage(speaker, 'metronome'),
+  ]);
+  assert.equal(hostMetronome.config.bpm, 100);
+  assert.equal(hostMetronome.config.startAt, speakerMetronome.config.startAt);
+  assert.ok(hostMetronome.config.startAt > Date.now());
+
   send(host, { type: 'track-ready', trackId: track.id });
   send(speaker, { type: 'track-ready', trackId: track.id });
   const allReady = (message) => message.trackId === track.id &&
