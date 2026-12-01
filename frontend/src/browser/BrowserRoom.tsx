@@ -59,6 +59,8 @@ interface SpeakerPeer {
   gain: GainNode | null;
   volumeGain: GainNode | null;
   lowPass: BiquadFilterNode | null;
+  volume: number;
+  lowPassFrequency: number;
   source: MediaStreamAudioSourceNode | null;
   samples: ClockProbeSample[];
   stableStreak: number;
@@ -305,6 +307,8 @@ export default function BrowserRoom() {
     setSpeakerStreak(0);
     setRoomCode('');
     setScheduled(false);
+    setChatMessages([]);
+    setChatDraft('');
     setError('');
     setBusy(false);
     setStatus('Disconnected.');
@@ -609,14 +613,14 @@ export default function BrowserRoom() {
     if (!message) return;
 
     if (message.type === 'set-volume') {
-      const volume = Math.max(0, Math.min(1, numberValue(message.volume)));
-      speaker.volumeGain?.gain.setTargetAtTime(volume, speaker.context.currentTime, 0.025);
+      speaker.volume = Math.max(0, Math.min(1, numberValue(message.volume)));
+      speaker.volumeGain?.gain.setTargetAtTime(speaker.volume, speaker.context.currentTime, 0.025);
       return;
     }
 
     if (message.type === 'set-low-pass') {
-      const frequency = Math.max(500, Math.min(20_000, numberValue(message.frequency)));
-      speaker.lowPass?.frequency.setTargetAtTime(frequency, speaker.context.currentTime, 0.04);
+      speaker.lowPassFrequency = Math.max(500, Math.min(20_000, numberValue(message.frequency)));
+      speaker.lowPass?.frequency.setTargetAtTime(speaker.lowPassFrequency, speaker.context.currentTime, 0.04);
       return;
     }
 
@@ -735,6 +739,8 @@ export default function BrowserRoom() {
       gain: null,
       volumeGain: null,
       lowPass: null,
+      volume: 1,
+      lowPassFrequency: 20_000,
       source: null,
       samples: [],
       stableStreak: 0,
@@ -813,9 +819,9 @@ export default function BrowserRoom() {
       const source = context.createMediaStreamSource(stream);
       const lowPass = context.createBiquadFilter();
       lowPass.type = 'lowpass';
-      lowPass.frequency.value = 20_000;
+      lowPass.frequency.value = speaker.lowPassFrequency;
       const volumeGain = context.createGain();
-      volumeGain.gain.value = 1;
+      volumeGain.gain.value = speaker.volume;
       const gain = context.createGain();
       gain.gain.value = 0;
       source.connect(lowPass);
