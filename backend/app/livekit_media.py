@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import os
+import struct
 from datetime import timedelta
 
 from livekit import api, rtc
@@ -15,7 +16,7 @@ PCM_CHUNK_BYTES = CHUNK_FRAMES * CHANNELS * 2
 INDEXED_PCM_MAGIC = b"SYPC"
 INDEXED_PCM_VERSION = 1
 INDEXED_PCM_TOPIC = "syncinit.pcm.v1"
-INDEXED_PCM_HEADER = __import__("struct").Struct("<4sHHQ")
+INDEXED_PCM_HEADER = struct.Struct("<4sHHQ")
 INDEXED_PCM_PACKET_BYTES = INDEXED_PCM_HEADER.size + PCM_CHUNK_BYTES
 
 
@@ -147,14 +148,11 @@ class LiveKitPcmPublisher:
         if not self._started or self._source is None:
             raise RuntimeError("publisher_not_started")
         packet = encode_indexed_pcm_packet(first_sample_index, pcm16le)
-        publish_result = await self._room.local_participant.publish_data(
+        await self._room.local_participant.publish_data(
             packet,
             reliable=True,
             topic=INDEXED_PCM_TOPIC,
         )
-        if publish_result is not None and hasattr(publish_result, "is_failure"):
-            if publish_result.is_failure:
-                raise RuntimeError("livekit_indexed_pcm_publish_failed")
         frame = rtc.AudioFrame(
             data=pcm16le,
             sample_rate=SAMPLE_RATE_HZ,
