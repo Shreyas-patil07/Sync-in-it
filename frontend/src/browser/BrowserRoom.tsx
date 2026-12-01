@@ -604,6 +604,18 @@ export default function BrowserRoom() {
     const message = parseMessage(raw);
     if (!message) return;
 
+    if (message.type === 'set-volume') {
+      const volume = Math.max(0, Math.min(1, numberValue(message.volume)));
+      speaker.volumeGain?.gain.setTargetAtTime(volume, speaker.context.currentTime, 0.025);
+      return;
+    }
+
+    if (message.type === 'set-low-pass') {
+      const frequency = Math.max(500, Math.min(20_000, numberValue(message.frequency)));
+      speaker.lowPass?.frequency.setTargetAtTime(frequency, speaker.context.currentTime, 0.04);
+      return;
+    }
+
     if (message.type === 'clock-pong') {
       const t4 = performance.now();
       const sample = makeClockSample(
@@ -717,6 +729,8 @@ export default function BrowserRoom() {
       pendingCandidates: [],
       context,
       gain: null,
+      volumeGain: null,
+      lowPass: null,
       source: null,
       samples: [],
       stableStreak: 0,
@@ -793,11 +807,20 @@ export default function BrowserRoom() {
     pc.ontrack = (event) => {
       const stream = event.streams[0] ?? new MediaStream([event.track]);
       const source = context.createMediaStreamSource(stream);
+      const lowPass = context.createBiquadFilter();
+      lowPass.type = 'lowpass';
+      lowPass.frequency.value = 20_000;
+      const volumeGain = context.createGain();
+      volumeGain.gain.value = 1;
       const gain = context.createGain();
       gain.gain.value = 0;
-      source.connect(gain);
+      source.connect(lowPass);
+      lowPass.connect(volumeGain);
+      volumeGain.connect(gain);
       gain.connect(context.destination);
       speaker.source = source;
+      speaker.lowPass = lowPass;
+      speaker.volumeGain = volumeGain;
       speaker.gain = gain;
       event.track.onunmute = () => {
         speaker.trackUnmuted = true;
