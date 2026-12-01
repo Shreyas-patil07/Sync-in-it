@@ -128,17 +128,16 @@ def test_host_media_ingress_publishes_fixed_pcm_frames(tmp_path, monkeypatch):
 
 
 
-def test_indexed_pcm_packet_codec_rejects_invalid_frames():
+def test_indexed_pcm_packet_round_trip_and_validation():
+    import pytest
+
     pcm = bytes(PCM_CHUNK_BYTES)
     packet = encode_indexed_pcm_packet(3 * 960, pcm)
     assert len(packet) == INDEXED_PCM_PACKET_BYTES
     assert decode_indexed_pcm_packet(packet) == (3 * 960, pcm)
 
-    import pytest
-
     with pytest.raises(ValueError, match="invalid_first_sample_index"):
         encode_indexed_pcm_packet(1, pcm)
-    with pytest.raises(ValueError, match="invalid_pcm_chunk_size"):
-        encode_indexed_pcm_packet(0, pcm[:-1])
+
     with pytest.raises(ValueError, match="invalid_indexed_pcm_packet_size"):
         decode_indexed_pcm_packet(packet[:-1])

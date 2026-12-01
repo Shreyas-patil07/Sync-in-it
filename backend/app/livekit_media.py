@@ -40,8 +40,6 @@ def decode_indexed_pcm_packet(packet: bytes) -> tuple[int, bytes]:
         raise ValueError("unsupported_indexed_pcm_version")
     if frame_count != CHUNK_FRAMES:
         raise ValueError("invalid_indexed_pcm_frame_count")
-    if first_sample_index < 0:
-        raise ValueError("invalid_first_sample_index")
     if first_sample_index % CHUNK_FRAMES:
         raise ValueError("invalid_first_sample_index")
     return first_sample_index, packet[INDEXED_PCM_HEADER.size:]

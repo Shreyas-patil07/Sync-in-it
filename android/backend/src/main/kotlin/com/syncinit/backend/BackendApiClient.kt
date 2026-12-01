@@ -114,16 +114,23 @@ class BackendApiClient(
 
     private data class ClockProbeSample(
         val requestStartedNs: Long,
-        val serverReceiveNs: Long,
-        val serverSendNs: Long,
+        val serverReceiveTimeNs: Long,
+        val serverSendTimeNs: Long,
         val responseReceivedNs: Long
     ) {
+        // NTP delay: (t3 - t0) - (t2 - t1).
         val roundTripNs: Long
-            get() = (responseReceivedNs - requestStartedNs) -
-                (serverSendNs - serverReceiveNs)
+            get() = (
+                responseReceivedNs - requestStartedNs -
+                    (serverSendTimeNs - serverReceiveTimeNs)
+                ).coerceAtLeast(0L)
+
+        // NTP server-minus-client offset: ((t1 - t0) + (t2 - t3)) / 2.
         val offsetNs: Long
-            get() = ((serverReceiveNs - requestStartedNs) +
-                (serverSendNs - responseReceivedNs)) / 2L
+            get() = (
+                (serverReceiveTimeNs - requestStartedNs) +
+                    (serverSendTimeNs - responseReceivedNs)
+                ) / 2L
     }
 
     private fun measureClockProbe(
@@ -132,25 +139,46 @@ class BackendApiClient(
         onRequestStarted: () -> Unit = {}
     ): ClockProbeSample {
         val request = authorizedRequest("GET", sessionPath(sessionId, "clock"), bearerToken)
+        val call = httpClient.newCall(request)
         val requestStartedNs = System.nanoTime()
         onRequestStarted()
-        val body = executeJson(request, expectedCode = 200)
-        val legacyServerTimeNs = body.requiredLong("server_monotonic_ns")
-        val serverReceiveNs = body.get("server_receive_monotonic_ns")
-            ?.takeUnless { it.isJsonNull }?.asLong ?: legacyServerTimeNs
-        val serverSendNs = body.get("server_send_monotonic_ns")
-            ?.takeUnless { it.isJsonNull }?.asLong ?: legacyServerTimeNs
+        val serverTimes = call.execute().use { response ->
+            if (response.code != 200) {
+                throw apiError(response.code, response.body?.string())
+            }
+            val raw = response.body?.string().orEmpty()
+            val parsed = runCatching { JsonParser.parseString(raw) }.getOrNull()
+            if (parsed == null || !parsed.isJsonObject) {
+                throw IOException("Backend returned an invalid clock response")
+            }
+            val payload = parsed.asJsonObject
+            val legacyServerTimeNs = payload.requiredLong("server_monotonic_ns")
+            val serverReceiveTimeNs = payload.get("server_receive_monotonic_ns")
+                ?.takeUnless { it.isJsonNull }
+                ?.asLong ?: legacyServerTimeNs
+            val serverSendTimeNs = payload.get("server_send_monotonic_ns")
+                ?.takeUnless { it.isJsonNull }
+                ?.asLong ?: legacyServerTimeNs
+            if (serverReceiveTimeNs < 0L || serverSendTimeNs < serverReceiveTimeNs) {
+                throw IOException("Backend returned invalid monotonic clock timestamps")
+            }
+            serverReceiveTimeNs to serverSendTimeNs
+        }
         return ClockProbeSample(
             requestStartedNs = requestStartedNs,
-            serverReceiveNs = serverReceiveNs,
-            serverSendNs = serverSendNs,
+            serverReceiveTimeNs = serverTimes.first,
+            serverSendTimeNs = serverTimes.second,
             responseReceivedNs = System.nanoTime()
         )
     }
 
     /**
-     * Paired probes reject samples distorted by queueing asymmetry. The pair gap
-     * observed by the client must match the server arrival gap within 5 ms.
+     * Estimate server-minus-local monotonic time using paired four-timestamp NTP probes.
+     *
+     * Two requests are launched 25 ms apart. A pair is accepted only when the
+     * client departure gap agrees with the server arrival gap within 5 ms, which
+     * rejects pairs distorted by asymmetric network queueing. The lower network-RTT
+     * sample from the best valid pair supplies the NTP offset.
      */
     fun estimateServerClockOffsetNs(
         sessionId: String,
@@ -177,18 +205,24 @@ class BackendApiClient(
                 val secondFuture = executor.submit<ClockProbeSample> {
                     measureClockProbe(sessionId, bearerToken)
                 }
+
                 val first = firstFuture.get(15, TimeUnit.SECONDS)
                 val second = secondFuture.get(15, TimeUnit.SECONDS)
                 allSamples += first
                 allSamples += second
 
                 val clientDepartureGapNs = second.requestStartedNs - first.requestStartedNs
-                val serverArrivalGapNs = second.serverReceiveNs - first.serverReceiveNs
+                val serverArrivalGapNs =
+                    second.serverReceiveTimeNs - first.serverReceiveTimeNs
                 if (clientDepartureGapNs >= 0L &&
                     serverArrivalGapNs >= 0L &&
                     abs(clientDepartureGapNs - serverArrivalGapNs) <= NTP_PROBE_GAP_TOLERANCE_NS
                 ) {
-                    validPairSamples += if (first.roundTripNs <= second.roundTripNs) first else second
+                    validPairSamples += if (first.roundTripNs <= second.roundTripNs) {
+                        first
+                    } else {
+                        second
+                    }
                 }
             }
 
@@ -196,6 +230,8 @@ class BackendApiClient(
                 return validPairSamples.minBy { it.roundTripNs }.offsetNs
             }
 
+            // Fall back to the previous low-RTT median when cellular jitter
+            // prevents every pair from satisfying the gap-consistency check.
             val fallback = allSamples
                 .sortedBy { it.roundTripNs }
                 .take(sampleCount / 2 + 1)

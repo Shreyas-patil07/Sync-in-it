@@ -132,7 +132,7 @@ class CloudSpeakerRoom(
                         player.attach(track)
                         trackSetupFailure.set(null)
                         transportReady.set(true)
-                        onStatus("LiveKit audio track subscribed · indexed PCM receiver is ready.")
+                        onStatus("LiveKit media track subscribed · indexed PCM receiver is ready.")
                         audioTrackSubscribed.countDown()
                         publishReadyIfPossible()
                     } catch (error: Exception) {

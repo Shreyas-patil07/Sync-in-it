@@ -585,10 +585,10 @@ class MainActivity : Activity() {
                 runOnUiThread {
                     if (isFinishing || isDestroyed || hostBackendSession !== state) return@runOnUiThread
                     hostDetails.text =
-                        "Cloud Host active · $sourceDescription\nPlayback starts with the first ready Speaker; later Speakers join the live timeline."
+                        "Cloud Host active · $sourceDescription\nPlayback starts with the first ready Speaker. Later Speakers join the live timeline."
                     inviteStatus.text = "Host is online in LiveKit. Share the QR invitation."
                     synchronizedPlaybackButton.isEnabled = true
-                    postStatus("Host cloud media is connected. Playback auto-starts when the first Speaker is ready.")
+                    postStatus("Host cloud media is connected. Playback will auto-start as soon as the first Speaker is ready.")
                 }
                 tryAutoStartSynchronizedPlayback(activeHost)
             } catch (error: Exception) {
@@ -778,8 +778,8 @@ class MainActivity : Activity() {
                 )
                 runOnUiThread {
                     if (!isFinishing && !isDestroyed && speakerBackendSession === state) {
-                        inviteStatus.text = "Connected · waiting for the Host group to become ready."
-                        postStatus("Speaker connected. Synchronized playback starts automatically when every joined Speaker is ready.")
+                        inviteStatus.text = "Connected · waiting for synchronized playback."
+                        postStatus("Speaker connected. It will start when the Host schedules the shared timeline.")
                     }
                 }
             } catch (error: Exception) {
@@ -953,10 +953,11 @@ class MainActivity : Activity() {
                 val apiError = error as? com.syncinit.backend.BackendApiException
                 val waitingForGroup = automatic && apiError != null &&
                     (apiError.errorCode == "no_connected_speakers" ||
+                        apiError.errorCode == "no_ready_speakers" ||
                         apiError.errorCode == "speakers_not_ready")
                 if (waitingForGroup && hostBackendSession === session && !session.playbackStarted) {
                     postStatus(
-                        "Waiting for the first connected Speaker to become READY. Playback starts without waiting for the rest of the group."
+                        "Waiting for the first Speaker to finish preparing. Playback will start automatically as soon as it is ready."
                     )
                     // A second READY event can arrive while the first schedule request is
                     // in flight. Re-check once after releasing the one-shot start guard.
