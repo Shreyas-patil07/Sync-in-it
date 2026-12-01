@@ -8,7 +8,7 @@
 
 **Project website:** [Sync In It](./frontend)
 
-**Browser Studio:** [Open the browser Host/Speaker mode](/browser) · [Deployment and validation guide](docs/Browser_Studio.md)
+**Browser Studio:** open `/browser` on the project website · [Deployment and validation guide](docs/Browser_Studio.md)
 
 ## Current branch and release state
 
