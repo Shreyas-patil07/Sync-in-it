@@ -258,7 +258,7 @@ private fun websocketAuthenticatesInFirstFrameAndSendsCommands() {
         expect(command.getAsJsonArray("target_device_ids").first().asString == "device-1", "target device is serialized")
         failure.poll()?.let { throw it }
         connection.close()
-    } finally {
+} finally {
         server.shutdown()
     }
 }
