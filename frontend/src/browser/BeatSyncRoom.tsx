@@ -72,11 +72,11 @@ function toAudioTime(context: AudioContext, serverTimeMs: number, offsetMs: numb
   const localTargetEpoch = serverTimeMs - offsetMs + nudgeMs;
   const targetPerformanceMs = performance.now() + (localTargetEpoch - Date.now());
   const stamp = typeof context.getOutputTimestamp === 'function' ? context.getOutputTimestamp() : null;
-  let audioTime = stamp && stamp.performanceTime !== undefined && stamp.contextTime !== undefined &&
-      stamp.performanceTime > 0
-    ? stamp.contextTime + (targetPerformanceMs - stamp.performanceTime) / 1000
-    : context.currentTime + (targetPerformanceMs - performance.now()) / 1000;
-  audioTime -= Math.min(0.1, Math.max(0, context.outputLatency || 0));
+  const hasOutputTimestamp = Boolean(stamp && stamp.performanceTime !== undefined &&
+    stamp.contextTime !== undefined && stamp.performanceTime > 0);
+  const audioTime = hasOutputTimestamp
+    ? stamp!.contextTime + (targetPerformanceMs - stamp!.performanceTime) / 1000
+    : context.currentTime + (targetPerformanceMs - performance.now()) / 1000 - Math.max(0, context.outputLatency || 0);
   return Math.max(context.currentTime + 0.005, audioTime);
 }
 
