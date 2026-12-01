@@ -1,0 +1,20 @@
+services:
+  - type: web
+    name: Sync-in-it
+    runtime: node
+    plan: free
+    region: singapore
+    branch: main
+    repo: https://github.com/Shreyas-patil07/Sync-in-it
+    rootDir: .
+    buildCommand: cd browser-signaling && npm install --omit=dev
+    startCommand: cd browser-signaling && npm start
+    healthCheckPath: /healthz
+    autoDeploy: true
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: PUBLIC_URL
+        value: https://sync-in-it.onrender.com
+      - key: ALLOWED_ORIGINS
+        value: https://syncmp3.vercel.app,https://sync-in-it.vercel.app
