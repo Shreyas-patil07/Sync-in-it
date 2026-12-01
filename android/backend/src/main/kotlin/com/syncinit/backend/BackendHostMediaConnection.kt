@@ -100,14 +100,12 @@ class BackendHostMediaConnection internal constructor(
         return true
     }
 
-    fun sendPcmChunk(pcm16LittleEndian: ByteArray): Boolean {
+    fun sendPcmChunk(firstSampleIndex: Long, pcm16LittleEndian: ByteArray): Boolean {
         check(isReady && !closed.get()) { "cloud media publisher is not ready" }
-        require(pcm16LittleEndian.size == PCM_CHUNK_BYTES) {
-            "PCM chunk must contain exactly $PCM_CHUNK_BYTES bytes"
-        }
+        val indexedPacket = BackendIndexedPcmPacket.encode(firstSampleIndex, pcm16LittleEndian)
         val activeSocket = socket ?: return false
         if (activeSocket.queueSize() > MAX_QUEUED_BYTES) return false
-        return activeSocket.send(pcm16LittleEndian.toByteString())
+        return activeSocket.send(indexedPacket.toByteString())
     }
 
     private fun fail(error: Throwable) {
