@@ -10,6 +10,7 @@ import io.livekit.android.events.RoomEvent
 import io.livekit.android.room.Room
 import io.livekit.android.room.track.RemoteAudioTrack
 import com.syncinit.backend.BackendDeviceState
+import com.syncinit.backend.BackendIndexedPcmPacket
 import java.io.Closeable
 import java.io.IOException
 import java.util.concurrent.CountDownLatch
@@ -32,6 +33,7 @@ class CloudSpeakerRoom(
     context: Context,
     private val serverUrl: String,
     private val participantToken: String,
+    private val sessionId: String,
     initialServerMinusLocalClockOffsetNs: Long,
     private val refreshServerMinusLocalClockOffsetNs: () -> Long,
     private val onStatus: (String) -> Unit,
@@ -104,13 +106,30 @@ class CloudSpeakerRoom(
                         onStatus(detail)
                     }
                 }
+                is RoomEvent.DataReceived -> {
+                    if (event.topic != BackendIndexedPcmPacket.TOPIC) return@collect
+                    val senderIdentity = event.participant?.identity?.value
+                    if (senderIdentity != "media-$sessionId") {
+                        onStatus("Ignored indexed PCM from an untrusted LiveKit participant.")
+                        return@collect
+                    }
+                    runCatching {
+                        player.accept(BackendIndexedPcmPacket.decode(event.data))
+                    }.onFailure {
+                        val detail = "Invalid indexed PCM packet: " +
+                            (it.message ?: it.javaClass.simpleName)
+                        onStatus(detail)
+                        player.markTransportInterrupted(detail)
+                        reportDeviceState(BackendDeviceState.DEGRADED, detail)
+                    }
+                }
                 is RoomEvent.TrackSubscribed -> {
                     val track = event.track as? RemoteAudioTrack ?: return@collect
                     try {
                         player.attach(track)
                         trackSetupFailure.set(null)
                         transportReady.set(true)
-                        onStatus("LiveKit PCM sink attached · synchronized audio path is ready.")
+                        onStatus("LiveKit media track subscribed · indexed PCM receiver is ready.")
                         audioTrackSubscribed.countDown()
                         publishReadyIfPossible()
                     } catch (error: Exception) {
@@ -272,9 +291,9 @@ class CloudSpeakerRoom(
         if (previous != state) onDeviceStateChanged(state, detail)
     }
 
-    fun schedulePlayback(serverStartAtNs: Long) {
+    fun schedulePlayback(serverStartAtNs: Long, startAtSampleIndex: Long) {
         if (closed.get()) return
-        runCatching { player.schedule(serverStartAtNs) }
+        runCatching { player.schedule(serverStartAtNs, startAtSampleIndex) }
             .onFailure {
                 val detail = it.message ?: it.javaClass.simpleName
                 onStatus("Could not arm synchronized playback: " + detail)

@@ -4,7 +4,12 @@ import json
 from fastapi.testclient import TestClient
 from livekit import api
 
-from app.livekit_media import PCM_CHUNK_BYTES
+from app.livekit_media import (
+    INDEXED_PCM_PACKET_BYTES,
+    PCM_CHUNK_BYTES,
+    decode_indexed_pcm_packet,
+    encode_indexed_pcm_packet,
+)
 from app.main import create_app
 
 
@@ -50,6 +55,7 @@ def test_livekit_tokens_are_role_scoped(tmp_path, monkeypatch):
     )
     assert speaker_claims.video.can_publish is False
     assert speaker_claims.video.can_subscribe is True
+    assert speaker_claims.video.can_publish_data is False
 
 
 def test_livekit_token_requires_valid_session_credentials(tmp_path, monkeypatch):
@@ -94,8 +100,8 @@ def test_host_media_ingress_publishes_fixed_pcm_frames(tmp_path, monkeypatch):
         async def start(self):
             return None
 
-        async def publish(self, pcm: bytes):
-            published.append(pcm)
+        async def publish_indexed_pcm(self, sample_index: int, pcm: bytes):
+            published.append((sample_index, pcm))
 
         async def close(self):
             return None
@@ -111,8 +117,26 @@ def test_host_media_ingress_publishes_fixed_pcm_frames(tmp_path, monkeypatch):
         ready = socket.receive_json()
         assert ready["type"] == "media.ready"
         assert ready["chunk_bytes"] == PCM_CHUNK_BYTES
+        assert ready["packet_bytes"] == INDEXED_PCM_PACKET_BYTES
+        assert ready["sample_indexed"] is True
         pcm = bytes(PCM_CHUNK_BYTES)
-        socket.send_bytes(pcm)
+        socket.send_bytes(encode_indexed_pcm_packet(0, pcm))
         socket.close()
 
-    assert published == [bytes(PCM_CHUNK_BYTES)]
+    assert published == [(0, bytes(PCM_CHUNK_BYTES))]
+
+
+
+def test_indexed_pcm_packet_round_trip_and_validation():
+    import pytest
+
+    pcm = bytes(PCM_CHUNK_BYTES)
+    packet = encode_indexed_pcm_packet(3 * 960, pcm)
+    assert len(packet) == INDEXED_PCM_PACKET_BYTES
+    assert decode_indexed_pcm_packet(packet) == (3 * 960, pcm)
+
+    with pytest.raises(ValueError, match="invalid_first_sample_index"):
+        encode_indexed_pcm_packet(1, pcm)
+
+    with pytest.raises(ValueError, match="invalid_indexed_pcm_packet_size"):
+        decode_indexed_pcm_packet(packet[:-1])
