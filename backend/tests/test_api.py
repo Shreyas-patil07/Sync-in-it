@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 from fastapi.testclient import TestClient
 
+from app.livekit_media import PCM_CHUNK_BYTES, encode_indexed_pcm_packet
 from app.main import create_app
 
 
@@ -188,7 +189,27 @@ def test_session_clock_requires_valid_session_credentials(tmp_path):
     assert invalid_clock.status_code == 401
 
 
-def test_playback_starts_with_first_ready_speaker_and_schedules_late_speakers(tmp_path):
+def test_playback_starts_with_first_ready_speaker_and_schedules_late_speakers(tmp_path, monkeypatch):
+    monkeypatch.setenv("LIVEKIT_URL", "wss://syncinit.livekit.cloud")
+    monkeypatch.setenv("LIVEKIT_API_KEY", "test-api-key")
+    monkeypatch.setenv("LIVEKIT_API_SECRET", "test-api-secret")
+    published_frames = []
+
+    class FakePublisher:
+        def __init__(self, room_name: str, identity: str):
+            assert room_name.startswith("syncinit-")
+            assert identity.startswith("media-")
+
+        async def start(self):
+            return None
+
+        async def publish_indexed_pcm(self, sample_index: int, pcm: bytes):
+            published_frames.append((sample_index, pcm))
+
+        async def close(self):
+            return None
+
+    monkeypatch.setattr("app.main.LiveKitPcmPublisher", FakePublisher)
     client = TestClient(create_app(tmp_path / "playback-schedule.sqlite3"))
     host = client.post(
         "/api/v1/sessions",
@@ -245,62 +266,74 @@ def test_playback_starts_with_first_ready_speaker_and_schedules_late_speakers(tm
                     assert speaker_two_socket.receive_json()["type"] == "session.host_connected"
                     assert speaker_three_socket.receive_json()["type"] == "session.host_connected"
 
-                    not_ready = client.post(schedule_url, headers=host_headers)
-                    assert not_ready.status_code == 409
-                    assert not_ready.json()["detail"] == "no_ready_speakers"
+                    # The Host media stream must be established before the first schedule.
+                    with client.websocket_connect(
+                        f"/api/v1/sessions/{host['session_id']}/media/host"
+                    ) as media_socket:
+                        media_socket.send_json(
+                            {"type": "authenticate", "token": host["host_token"]}
+                        )
+                        media_ready = media_socket.receive_json()
+                        assert media_ready["type"] == "media.ready"
+                        assert media_ready["sample_indexed"] is True
 
-                    first_ready = client.patch(
-                        speaker_url,
-                        headers={"Authorization": f"Bearer {speakers[0]['device_token']}"},
-                        json={"state": "ready", "detail": "PCM sink ready"},
-                    )
-                    assert first_ready.status_code == 200
+                        not_ready = client.post(schedule_url, headers=host_headers)
+                        assert not_ready.status_code == 409
+                        assert not_ready.json()["detail"] == "no_ready_speakers"
 
-                    # One READY Speaker is enough to start; other connected Speakers
-                    # are not allowed to hold the first Speaker behind a group-wide gate.
-                    scheduled = client.post(schedule_url, headers=host_headers)
-                    assert scheduled.status_code == 200
-                    payload = scheduled.json()
-                    assert payload["speaker_count"] == 1
-                    assert payload["start_at_server_monotonic_ns"] > 0
-                    assert payload["start_at_sample_index"] == 0
-                    first_event = speaker_one_socket.receive_json()
-                    assert first_event["type"] == "playback.scheduled"
-                    assert first_event["start_at_server_monotonic_ns"] == payload[
-                        "start_at_server_monotonic_ns"
-                    ]
-                    assert first_event["start_at_sample_index"] == payload[
-                        "start_at_sample_index"
-                    ]
+                        first_ready = client.patch(
+                            speaker_url,
+                            headers={"Authorization": f"Bearer {speakers[0]['device_token']}"},
+                            json={"state": "ready", "detail": "PCM sink ready"},
+                        )
+                        assert first_ready.status_code == 200
 
-                    # A Speaker that reaches READY after playback has begun receives
-                    # its own future join schedule instead of blocking the active group.
-                    second_ready = client.patch(
-                        speaker_url,
-                        headers={"Authorization": f"Bearer {speakers[1]['device_token']}"},
-                        json={"state": "ready", "detail": "late Speaker ready"},
-                    )
-                    assert second_ready.status_code == 200
-                    second_event = speaker_two_socket.receive_json()
-                    assert second_event["type"] == "playback.scheduled"
-                    assert second_event["start_at_server_monotonic_ns"] > payload[
-                        "start_at_server_monotonic_ns"
-                    ]
-                    assert second_event["start_at_sample_index"] == payload[
-                        "start_at_sample_index"
-                    ]
+                        # One READY Speaker is enough to start; other connected Speakers
+                        # are not allowed to hold the first Speaker behind a group-wide gate.
+                        scheduled = client.post(schedule_url, headers=host_headers)
+                        assert scheduled.status_code == 200
+                        payload = scheduled.json()
+                        assert payload["speaker_count"] == 1
+                        assert payload["start_at_server_monotonic_ns"] > 0
+                        assert payload["start_at_sample_index"] == 0
+                        first_event = speaker_one_socket.receive_json()
+                        assert first_event["type"] == "playback.scheduled"
+                        assert first_event["start_at_server_monotonic_ns"] == payload[
+                            "start_at_server_monotonic_ns"
+                        ]
+                        assert first_event["start_at_sample_index"] == 0
 
-                    # The authenticated WebSocket state path has the same late-join behavior.
-                    speaker_three_socket.send_json(
-                        {
-                            "type": "device.state",
-                            "state": "ready",
-                            "detail": "late Speaker ready over WebSocket",
-                        }
-                    )
-                    assert speaker_three_socket.receive_json()["type"] == "device.state.ack"
-                    third_event = speaker_three_socket.receive_json()
-                    assert third_event["type"] == "playback.scheduled"
-                    assert third_event["start_at_server_monotonic_ns"] > second_event[
-                        "start_at_server_monotonic_ns"
-                    ]
+                        # Advance the authoritative Host timeline before a late Speaker
+                        # reaches READY. Its schedule must start at the next unseen sample.
+                        pcm = bytes(PCM_CHUNK_BYTES)
+                        for sample_index in (0, 960, 1920):
+                            media_socket.send_bytes(
+                                encode_indexed_pcm_packet(sample_index, pcm)
+                            )
+                        assert [index for index, _ in published_frames] == [0, 960, 1920]
+
+                        second_ready = client.patch(
+                            speaker_url,
+                            headers={"Authorization": f"Bearer {speakers[1]['device_token']}"},
+                            json={"state": "ready", "detail": "late Speaker ready"},
+                        )
+                        assert second_ready.status_code == 200
+                        second_event = speaker_two_socket.receive_json()
+                        assert second_event["type"] == "playback.scheduled"
+                        assert second_event["start_at_server_monotonic_ns"] > payload[
+                            "start_at_server_monotonic_ns"
+                        ]
+                        assert second_event["start_at_sample_index"] == 2880
+
+                        # WebSocket READY transitions use the identical sample anchor.
+                        speaker_three_socket.send_json(
+                            {
+                                "type": "device.state",
+                                "state": "ready",
+                                "detail": "late Speaker ready over WebSocket",
+                            }
+                        )
+                        assert speaker_three_socket.receive_json()["type"] == "device.state.ack"
+                        third_event = speaker_three_socket.receive_json()
+                        assert third_event["type"] == "playback.scheduled"
+                        assert third_event["start_at_sample_index"] == 2880
