@@ -92,6 +92,15 @@ data class BackendEvent(
     fun stringField(name: String): String? = runCatching {
         payload.get(name)?.takeUnless { it.isJsonNull }?.asString
     }.getOrNull()
+
+    fun hasConnectedReadySpeaker(): Boolean = runCatching {
+        payload.getAsJsonArray("devices")?.any { item ->
+            item.isJsonObject && item.asJsonObject.run {
+                get("state")?.takeUnless { it.isJsonNull }?.asString == BackendDeviceState.READY.wireValue &&
+                    get("transport_connected")?.takeUnless { it.isJsonNull }?.asBoolean == true
+            }
+        } == true
+    }.getOrDefault(false)
 }
 
 interface BackendEventListener {
