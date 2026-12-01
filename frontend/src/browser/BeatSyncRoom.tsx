@@ -72,10 +72,11 @@ function toAudioTime(context: AudioContext, serverTimeMs: number, offsetMs: numb
   const localTargetEpoch = serverTimeMs - offsetMs + nudgeMs;
   const targetPerformanceMs = performance.now() + (localTargetEpoch - Date.now());
   const stamp = typeof context.getOutputTimestamp === 'function' ? context.getOutputTimestamp() : null;
-  const hasOutputTimestamp = Boolean(stamp && stamp.performanceTime !== undefined &&
-    stamp.contextTime !== undefined && stamp.performanceTime > 0);
+  const contextTime = stamp?.contextTime;
+  const performanceTime = stamp?.performanceTime;
+  const hasOutputTimestamp = typeof contextTime === 'number' && typeof performanceTime === 'number' && performanceTime > 0;
   const audioTime = hasOutputTimestamp
-    ? stamp!.contextTime + (targetPerformanceMs - stamp!.performanceTime) / 1000
+    ? contextTime + (targetPerformanceMs - performanceTime) / 1000
     : context.currentTime + (targetPerformanceMs - performance.now()) / 1000 - Math.max(0, context.outputLatency || 0);
   return Math.max(context.currentTime + 0.005, audioTime);
 }
@@ -151,6 +152,7 @@ export default function BeatSyncRoom() {
   const ntpSamplesRef = useRef<ClockProbeSample[]>([]);
   const ntpTimerRef = useRef<number | null>(null);
   const playActionIdRef = useRef('');
+  const advanceQueueRef = useRef<() => void>(() => {});
   const playStartedAtPerfRef = useRef(0);
   const playStartedAtOffsetRef = useRef(0);
   const nudgeRef = useRef(0);
@@ -173,6 +175,16 @@ export default function BeatSyncRoom() {
   useEffect(() => { clockFitRef.current = clockFit; }, [clockFit]);
   useEffect(() => { nudgeRef.current = nudgeMs; }, [nudgeMs]);
   useEffect(() => { metronomeRef.current = { enabled: metronomeEnabled, bpm: metronomeBpm }; }, [metronomeEnabled, metronomeBpm]);
+  useEffect(() => {
+    if (masterGainRef.current && audioContextRef.current) {
+      masterGainRef.current.gain.setTargetAtTime(volume, audioContextRef.current.currentTime, 0.04);
+    }
+  }, [volume]);
+  useEffect(() => {
+    if (lowPassRef.current && audioContextRef.current) {
+      lowPassRef.current.frequency.setTargetAtTime(lowPassFrequency, audioContextRef.current.currentTime, 0.05);
+    }
+  }, [lowPassFrequency]);
 
   const ensureAudio = useCallback(async () => {
     let context = audioContextRef.current;
@@ -375,7 +387,7 @@ export default function BeatSyncRoom() {
       default:
         break;
     }
-  }, [send, updatePeers, updateSnapshot]);
+  }, [send, selectedTrackId, updatePeers, updateSnapshot]);
 
   const scheduleLocalPlay = useCallback((message: Record<string, unknown>) => {
     const trackId = String(message.trackId ?? '');
@@ -410,6 +422,7 @@ export default function BeatSyncRoom() {
       if (playbackRef.current.status === 'playing' && playbackRef.current.trackId === trackId && reachedEnd) {
         setPlayback({ status: 'paused', trackId, trackPositionSeconds: decoded.duration, serverTimeToExecute: Date.now() });
         setCurrentTime(decoded.duration);
+        advanceQueueRef.current();
       }
     };
     sourceRef.current = source;
@@ -430,7 +443,7 @@ export default function BeatSyncRoom() {
     const context = audioContextRef.current;
     const fit = clockFitRef.current;
     if (!context || !fit) return;
-    const targetTime = toAudioTime(context, Number(message.serverTimeToExecute), fit.offsetMs, 0);
+    const targetTime = toAudioTime(context, Number(message.serverTimeToExecute), fit.offsetMs, nudgeRef.current);
     const source = sourceRef.current;
     if (source) {
       try { source.stop(targetTime); } catch { /* source is already stopped */ }
@@ -579,7 +592,7 @@ export default function BeatSyncRoom() {
     setError('');
     try {
       for (const file of list) {
-        if (!file.type.startsWith('audio/')) {
+        if (!file.type.startsWith('audio/') && !/\.(mp3|m4a|aac|wav|ogg|opus|flac|webm)$/i.test(file.name)) {
           setStatus('Skipped ' + file.name + ': choose an audio file.');
           continue;
         }
@@ -644,7 +657,11 @@ export default function BeatSyncRoom() {
 
   const skipTrack = useCallback((direction: -1 | 1) => {
     const queue = tracksRef.current;
-    if (queue.length < 2) return;
+    if (queue.length === 0) return;
+    if (queue.length === 1) {
+      if (repeat) selectAndPlay(queue[0].id);
+      return;
+    }
     const currentIndex = Math.max(0, queue.findIndex((track) => track.id === (playbackRef.current.trackId || selectedTrackId)));
     let nextIndex = currentIndex + direction;
     if (shuffle) {
@@ -656,6 +673,7 @@ export default function BeatSyncRoom() {
     if (nextIndex < 0 || nextIndex >= queue.length) return;
     selectAndPlay(queue[nextIndex].id);
   }, [repeat, selectAndPlay, selectedTrackId, shuffle]);
+  useEffect(() => { advanceQueueRef.current = () => skipTrack(1); }, [skipTrack]);
 
   const sendChat = useCallback(async () => {
     const message = chatDraft.trim().slice(0, 500);
@@ -937,7 +955,7 @@ export default function BeatSyncRoom() {
                   </div>
                   <div className="bs-controls">
                     <button className="button button-quiet" disabled={!canControl || tracks.length < 2} onClick={() => skipTrack(-1)}>Previous</button>
-                    <button className="button button-primary" disabled={!canPlay && playback.status !== 'playing'} onClick={() => void togglePlayback()}>{playback.status === 'playing' ? 'Pause' : 'Play'} <span aria-hidden="true">→</span></button>
+                    <button className="button button-primary" disabled={!canControl || (!canPlay && playback.status !== 'playing')} onClick={() => void togglePlayback()}>{playback.status === 'playing' ? 'Pause' : 'Play'} <span aria-hidden="true">→</span></button>
                     <button className="button button-quiet" disabled={!canControl || tracks.length < 2} onClick={() => skipTrack(1)}>Next</button>
                   </div>
                   <div className="bs-progress">
