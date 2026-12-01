@@ -150,6 +150,7 @@ class BackendApiClient(
         )
         return BackendPlaybackSchedule(
             startAtServerMonotonicNs = body.requiredLong("start_at_server_monotonic_ns"),
+            startAtSampleIndex = body.requiredLong("start_at_sample_index"),
             speakerCount = body.requiredInt("speaker_count")
         )
     }
