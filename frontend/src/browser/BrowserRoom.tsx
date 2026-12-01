@@ -241,6 +241,15 @@ export default function BrowserRoom() {
     patchHostPeer(peer.id, { trim: peer.trim, volume });
   }, [listenerPosition, patchHostPeer, spatialEnabled]);
 
+  const moveListenerFromPointer = useCallback((event: React.PointerEvent<HTMLDivElement>) => {
+    if (event.type === 'pointermove' && event.buttons !== 1) return;
+    const rect = event.currentTarget.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return;
+    const x = Math.max(0, Math.min(100, ((event.clientX - rect.left) / rect.width) * 100));
+    const y = Math.max(0, Math.min(100, ((event.clientY - rect.top) / rect.height) * 100));
+    setListenerPosition({ x: Math.round(x), y: Math.round(y) });
+  }, []);
+
   useEffect(() => {
     for (const peer of hostPeersRef.current.values()) applyPeerVolume(peer);
   }, [applyPeerVolume]);
@@ -1286,7 +1295,12 @@ export default function BrowserRoom() {
                     </label>
                   </div>
                   <div className="browser-spatial-grid">
-                    <div className="browser-spatial-stage" aria-label="Speaker positions and virtual listening point">
+                    <div
+                      className="browser-spatial-stage"
+                      aria-label="Speaker positions and virtual listening point; drag to move the listener"
+                      onPointerDown={moveListenerFromPointer}
+                      onPointerMove={moveListenerFromPointer}
+                    >
                       <span className="browser-stage-center">ROOM FIELD</span>
                       {hostPeers.map((peer, index) => (
                         <div
