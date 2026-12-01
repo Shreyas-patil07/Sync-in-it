@@ -29,7 +29,7 @@ Browser Host
            └── ... up to Speaker 8
 ```
 
-The signaling service only brokers room creation, join/leave notifications, peer signaling, and chat. Audio travels directly over WebRTC between the Host and each Speaker. The signaling process keeps rooms in memory; restarting or redeploying it closes active rooms.
+The signaling service only brokers room creation, join/leave notifications, peer signaling, and chat. Audio travels directly over WebRTC between the Host and each Speaker. The signaling process keeps rooms in memory; restarting or redeploying it closes active rooms. The current deployment is on Render Free, so it can spin down after inactivity; the browser connection timeout allows for the cold start, but the first join after idle can take up to about a minute.
 
 ## Deploy the signaling service
 
@@ -53,7 +53,7 @@ On the frontend hosting service, set:
 
 | Variable | Required | Purpose |
 | --- | --- | --- |
-| `VITE_SIGNALING_URL` | Yes | Public signaling URL, e.g. `wss://your-signaling-service.example/signal`. |
+| `VITE_SIGNALING_URL` | No | Overrides the built-in Sync In It signaling URL (`wss://sync-in-it-browser-signaling.onrender.com/signal`) when using another deployment. |
 | `VITE_ICE_SERVERS` | No | JSON array of ICE servers. If omitted, the client uses Google's public STUN server. Add a TURN service for networks where direct peer-to-peer connectivity is blocked. |
 
 Example `VITE_ICE_SERVERS` value:
