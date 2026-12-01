@@ -346,6 +346,8 @@ def create_app(database_path: str | Path | None = None) -> FastAPI:
     playback_schedule_lock = asyncio.Lock()
     scheduled_playback_devices: dict[str, set[str]] = {}
     current_media_sample_indices: dict[str, int] = {}
+    initial_playback_scheduled_at_ns: dict[str, int] = {}
+    media_source_started_at_ns: dict[str, int] = {}
 
     app = FastAPI(
         title="Sync In It Session API",
@@ -478,6 +480,14 @@ def create_app(database_path: str | Path | None = None) -> FastAPI:
                     db.rollback()
                     return None
 
+                source_started_at_ns = media_source_started_at_ns.get(session_id)
+                initial_schedule_at_ns = initial_playback_scheduled_at_ns.get(session_id)
+                if not activate and (
+                    source_started_at_ns is None or initial_schedule_at_ns is None
+                ):
+                    db.rollback()
+                    return None
+
                 if activate:
                     db.execute(
                         "UPDATE sessions SET playback_started_at = ? "
@@ -486,11 +496,26 @@ def create_app(database_path: str | Path | None = None) -> FastAPI:
                     )
                 db.commit()
 
-            # Reserve these devices and snapshot the current source head while the
-            # PCM publisher is paused at a packet boundary. Network sends happen
-            # after releasing this lock so control-plane delay cannot stall audio.
-            start_at_ns = time.monotonic_ns() + PLAYBACK_SCHEDULE_LEAD_NS
+            # Reserve these devices and snapshot the source head while the PCM
+            # publisher is paused at a packet boundary. The initial Host stream
+            # startup delay is added to late-join sample anchors so they match the
+            # already-scheduled first Speaker rather than lagging by that delay.
+            schedule_created_at_ns = time.monotonic_ns()
+            start_at_ns = schedule_created_at_ns + PLAYBACK_SCHEDULE_LEAD_NS
             start_sample_index = current_media_sample_indices.get(session_id, 0)
+            if activate:
+                initial_playback_scheduled_at_ns[session_id] = schedule_created_at_ns
+                start_sample_index = 0
+            else:
+                startup_delay_ns = max(0, source_started_at_ns - initial_schedule_at_ns)
+                startup_delay_frames = (
+                    startup_delay_ns * LIVEKIT_SAMPLE_RATE_HZ + 999_999_999
+                ) // 1_000_000_000
+                startup_delay_frames = (
+                    (startup_delay_frames + LIVEKIT_CHUNK_FRAMES - 1)
+                    // LIVEKIT_CHUNK_FRAMES
+                ) * LIVEKIT_CHUNK_FRAMES
+                start_sample_index += startup_delay_frames
             scheduled_playback_devices.setdefault(session_id, set()).update(targets)
 
         delivered: set[str] = set()
@@ -518,6 +543,7 @@ def create_app(database_path: str | Path | None = None) -> FastAPI:
                                 "WHERE id = ? AND playback_started_at = ?",
                                 (session_id, now),
                             )
+                        initial_playback_scheduled_at_ns.pop(session_id, None)
 
         if not delivered:
             return None
@@ -851,6 +877,8 @@ def create_app(database_path: str | Path | None = None) -> FastAPI:
         async with playback_schedule_lock:
             scheduled_playback_devices.pop(session_id, None)
             current_media_sample_indices.pop(session_id, None)
+            initial_playback_scheduled_at_ns.pop(session_id, None)
+            media_source_started_at_ns.pop(session_id, None)
         async with active_media_lock:
             media_socket = active_media_sockets.get(session_id)
         if media_socket:
@@ -990,10 +1018,21 @@ def create_app(database_path: str | Path | None = None) -> FastAPI:
                 if first_sample_index != next_sample_index:
                     await websocket.close(code=4400, reason="noncontiguous-pcm-sample-index")
                     break
+                first_source_packet = False
                 async with playback_schedule_lock:
+                    if session_id not in media_source_started_at_ns:
+                        media_source_started_at_ns[session_id] = time.monotonic_ns()
+                        first_source_packet = True
                     await publisher.publish_indexed_pcm(first_sample_index, pcm16le)
                     next_sample_index += LIVEKIT_CHUNK_FRAMES
                     current_media_sample_indices[session_id] = next_sample_index
+                if first_source_packet:
+                    async def schedule_prepared_speakers():
+                        try:
+                            await schedule_ready_speakers(session_id)
+                        except Exception:
+                            pass
+                    asyncio.create_task(schedule_prepared_speakers())
                 frame_count += 1
                 if frame_count % 250 == 0:
                     await websocket.send_json({
@@ -1016,6 +1055,9 @@ def create_app(database_path: str | Path | None = None) -> FastAPI:
                 async with active_media_lock:
                     if active_media_sockets.get(session_id) is websocket:
                         active_media_sockets.pop(session_id, None)
+                async with playback_schedule_lock:
+                    current_media_sample_indices.pop(session_id, None)
+                    media_source_started_at_ns.pop(session_id, None)
 
     @app.websocket("/api/v1/sessions/{session_id}/ws")
     async def session_events(websocket: WebSocket, session_id: str):
