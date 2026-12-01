@@ -701,3 +701,6 @@
   font-size: 10px;
 }
 .browser-queue-controls input { accent-color: #46d7ed; }
+
+.browser-host-player[hidden] { display: none; }
+.browser-spatial-stage { touch-action: none; cursor: crosshair; }
