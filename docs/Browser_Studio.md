@@ -1,124 +1,70 @@
 # Sync In It Browser Studio
 
-The Browser Studio is the second product surface in Sync In It. Open it at `/browser` from the project website. It is separate from the Android Host/Speaker flow and does not route its media through the FastAPI/LiveKit Android backend.
+The Browser Studio is Sync In It's browser-based, multi-device music player. Open it at /browser from the project website. It retains Sync In It's branded UI while using the shared-source, local-playback design from BeatSync. It is separate from the Android Host/Speaker flow and does not route audio through the FastAPI/LiveKit Android backend.
 
-## Implemented in this branch
+## Implemented browser features
 
-- Browser Host and Speaker roles with an eight-character room code.
-- Local audio-file queue, previous/next, shuffle and repeat.
-- Microphone capture and browser-tab audio capture where supported by the browser.
-- One-to-one WebRTC audio tracks with Opus preference, ICE negotiation and RTP/RTCP statistics.
-- Up to eight Speaker peers per Host in the signaling service.
-- NTP-inspired clock probes, a readiness gate, and one future-time output-release deadline shared by the Host's local monitor and every ready Speaker.
-- The Host's local-file monitor remains muted while peers join and prepare; it is released on the same AudioContext output-timestamp mapping used for the scheduled start.
-- Early Host offers/candidates are queued by the Speaker until its peer connection is initialized, avoiding the room-join signaling race.
-- Host controls for per-Speaker trim, virtual listening-source position, distance-based gain, low-pass cutoff and per-Speaker timing nudge.
-- Room chat with message-length validation and per-connection rate limiting.
-- Secure-context checks and an explicit signaling-origin allowlist.
+- Host-created rooms with eight-character room codes, Speaker joins, active-room discovery and up to eight Speakers.
+- Shared audio queue: the Host uploads audio once and each connected browser downloads and decodes the same file.
+- Readiness gating: Play is enabled after every connected browser has decoded the selected track and reached stable clock fit.
+- NTP-style clock probing with offset, RTT, skew and residual diagnostics.
+- Scheduled local Web Audio playback, pause and seek against a common future server timestamp.
+- Queue selection, previous/next, shuffle, repeat and track removal.
+- Room chat and Host-only / everyone playback permissions.
+- Per-device timing nudge, local output volume and low-pass filtering.
+- Virtual listening point and per-device spatial gain/stereo pan.
+- Shared metronome settings and local LRC lyric loading with playback-position display.
+- Optional provider-backed music search and queue import when a compatible PROVIDER_URL is configured.
 
-The browser page uses Sync In It branding and the existing website's design system. BeatSync was used as a functional reference: https://github.com/freeman-jiang/beatsync. This feature branch does not copy BeatSync source files or redistribute its sample audio/assets.
+The upstream BeatSync implementation is MIT-licensed. Its license and copyright notice are retained in licenses/BEATSYNC-MIT.txt. The Browser Studio UI and existing site navigation remain Sync In It-branded.
 
 ## Architecture
 
-```text
-Browser Host
-  ├── WebSocket ── Browser signaling service
-  └── WebRTC audio tracks (one peer connection per Speaker)
-           ├── Speaker 1
-           ├── Speaker 2
-           └── ... up to Speaker 8
-```
+Host browser uploads once to the room service.
+The room service stores the encoded audio file and shares its URL with room members.
+Each Speaker downloads and decodes the same file locally.
+All clients use a clock fit, report decode readiness, and schedule local Web Audio playback against one future server timestamp.
 
-The signaling service only brokers room creation, join/leave notifications, peer signaling, and chat. Audio travels directly over WebRTC between the Host and each Speaker. The signaling process keeps rooms in memory; restarting or redeploying it closes active rooms. The current deployment is on Render Free, so it can spin down after inactivity; the browser connection timeout allows for the cold start, but the first join after idle can take up to about a minute.
+Audio is shared-source, not live Host-to-Speaker RTP. The room service stores the uploaded encoded file. Each browser downloads the same URL, decodes it to an AudioBuffer, and reports track-ready. The server waits for all current room members, then broadcasts one future execution timestamp. Each browser maps that timestamp through its NTP-style clock offset and AudioContext output timestamp, then schedules an AudioBufferSourceNode locally. WebSocket carries room state, clock probes, playback commands and chat; HTTP carries uploads and audio downloads.
 
-## Deploy the signaling service
+## Render deployment
 
-Deploy `browser-signaling` as a separate Node web service. It must have a public HTTPS/WSS endpoint.
+Deploy browser-signaling as a separate Node web service connected to this repository.
 
 - Runtime: Node.js 20 or newer.
-- Root directory: `browser-signaling`.
-- Build command: `npm install --omit=dev`.
-- Start command: `npm start`.
-- Health check path: `/healthz`.
+- Root directory: repository root.
+- Build command: cd browser-signaling && npm install --omit=dev.
+- Start command: cd browser-signaling && npm start.
+- Health check path: /healthz.
 
-Set these environment variables on the signaling service:
-
-| Variable | Required | Purpose |
-| --- | --- | --- |
-| `NODE_ENV` | Yes | Set to `production` to require an explicit origin allowlist. |
-| `ALLOWED_ORIGINS` | Yes | Comma-separated exact web origins, e.g. `https://your-site.example`. Do not include paths or trailing slashes. |
-| `PORT` | No | Supplied by most hosting platforms; defaults to `8787`. |
-
-On the frontend hosting service, set:
+Service environment:
 
 | Variable | Required | Purpose |
 | --- | --- | --- |
-| `VITE_SIGNALING_URL` | No | Overrides the built-in Sync In It signaling URL (`wss://sync-in-it-browser-signaling.onrender.com/signal`) when using another deployment. |
-| `VITE_ICE_SERVERS` | No | JSON array of ICE servers. If omitted, the client uses Google's public STUN server. Add a TURN service for networks where direct peer-to-peer connectivity is blocked. |
+| NODE_ENV | Yes | Use production to enforce the exact origin allowlist. |
+| ALLOWED_ORIGINS | Yes | Comma-separated exact origins, e.g. https://sync-in-it.vercel.app; no path or trailing slash. |
+| PUBLIC_URL | No | Public HTTPS origin used to generate uploaded-audio URLs. Defaults to the current Render service URL. |
+| PROVIDER_URL | No | Optional BeatSync-compatible provider base URL exposing /api/search?q=... and /api/track?id=.... |
+| PORT | No | Supplied by Render; defaults to 8787. |
 
-Example `VITE_ICE_SERVERS` value:
-
-```json
-[
-  { "urls": "stun:stun.l.google.com:19302" },
-  {
-    "urls": "turn:turn.example.com:3478",
-    "username": "YOUR_TURN_USERNAME",
-    "credential": "YOUR_TURN_CREDENTIAL"
-  }
-]
-```
-
-Do not commit TURN credentials to the repository. Use your hosting provider's environment-variable controls.
-
-## Local development
-
-Terminal 1:
-
-```powershell
-cd browser-signaling
-npm install
-$env:PORT = "8787"
-$env:NODE_ENV = "development"
-npm start
-```
-
-Terminal 2:
-
-```powershell
-cd frontend
-npm ci
-$env:VITE_SIGNALING_URL = "ws://localhost:8787/signal"
-npm run dev
-```
-
-Open `http://localhost:5173/browser`. For microphone and tab capture testing on phones, use an HTTPS deployment; browsers restrict these APIs on insecure origins.
+The frontend uses wss://sync-in-it-browser-signaling.onrender.com/signal by default. Set VITE_SIGNALING_URL only when using a different room service. For local development, run the signaling service on port 8787, then start the frontend with VITE_SIGNALING_URL=ws://localhost:8787/signal.
 
 ## Validation
 
 From the repository root:
 
-```bash
-cd browser-signaling
-npm test
-cd ../frontend
-npm ci
-npm run build
-```
+    cd browser-signaling
+    npm test
+    cd ../frontend
+    npm ci
+    npm run build
 
-These checks validate the signaling contract and frontend build. They do not prove real-world browser compatibility, cross-network connectivity, or acoustic synchronization. Test with at least two physical devices and at least two different network paths, and configure TURN before testing restrictive NATs.
+The signaling tests cover room creation/join, authenticated upload, HTTP media retrieval, NTP response, per-device readiness, common future play/pause times, seek, chat, queue removal, room teardown and WebSocket-origin checks. They validate the service contract; they do not prove acoustic synchronization.
 
-## Known limitations versus full BeatSync feature parity
+## Operational limitations
 
-This is a browser-audio mode with the capabilities listed above, not a claim of feature-for-feature equivalence with the upstream BeatSync application.
-
-- No provider-backed music search or catalogue browsing is implemented; playback uses user-selected local audio, microphone, or shared-tab audio.
-- No lyric synchronization or provider integration is implemented.
-- No metronome control is implemented in this browser mode yet.
-- No persistent room, playlist, or chat history exists; signaling rooms and messages are process-local.
-- The media topology is Host-to-each-Speaker peer-to-peer. Host upload bandwidth grows with every Speaker.
-- Browser-owned WebRTC jitter buffers and operating-system audio output are not sample-addressable. Coordinated Host/Speaker output release improves start alignment, but does not guarantee sample-accurate or acoustically aligned playback. Per-device jitter-buffer and output-path latency still require physical measurement and calibration.
-- The timing nudge is a manual per-Speaker adjustment, not an automatic drift controller or acoustic calibration.
-- The eight-Speaker limit is a prototype cap, not a measured capacity guarantee.
-
-Do not advertise the Browser Studio as acoustically synchronized until repeatable recordings on physical devices demonstrate an adopted skew target under realistic network and device conditions.
+- Uploaded audio and room state currently live in the signaling process's memory. Render Free can suspend an idle service, and restarts/redeployments erase rooms and uploaded tracks. A production persistent setup should store media in Cloudflare R2 or another S3-compatible object store.
+- Provider search/import requires an external service that implements the BeatSync provider API. It is not enabled on the current deployment until PROVIDER_URL is configured.
+- Each device decodes and plays locally. This avoids Host upload streaming, but browsers, operating systems, DACs and speakers have different output paths. NTP scheduling aligns the target start time; it does not guarantee sample-accurate acoustic synchronization.
+- No microphone-based acoustic calibration or automatic long-duration drift controller is implemented. Measure real skew with simultaneous recordings from at least two physical devices before claiming a specific synchronization tolerance.
+- Direct file delivery works across ordinary HTTPS networks; no TURN server is needed for the audio plane because it no longer uses peer-to-peer WebRTC.
