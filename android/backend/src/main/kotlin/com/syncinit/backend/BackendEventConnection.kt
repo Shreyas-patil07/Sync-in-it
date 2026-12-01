@@ -75,7 +75,9 @@ class BackendEventConnection internal constructor() : Closeable {
 
     override fun close() {
         if (!closed.compareAndSet(false, true)) return
-        socket?.close(1000, "client-closed")
+        // This is a local teardown path. Do not leave an OkHttp task queue waiting
+        // indefinitely for a peer close frame during app/session shutdown.
+        socket?.cancel()
     }
 
     private companion object {
