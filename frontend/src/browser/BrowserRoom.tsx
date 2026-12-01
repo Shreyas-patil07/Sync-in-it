@@ -99,14 +99,16 @@ const ICE_SERVERS: RTCIceServer[] = (() => {
   return [{ urls: 'stun:stun.l.google.com:19302' }];
 })();
 
-function signalingUrl(): string | null {
+const DEFAULT_SIGNALING_URL = 'wss://sync-in-it-browser-signaling.onrender.com/signal';
+
+function signalingUrl(): string {
   const configured = (import.meta.env.VITE_SIGNALING_URL as string | undefined)?.trim();
   if (configured) return configured;
   if (import.meta.env.DEV) {
     const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
     return `${protocol}//${window.location.hostname}:8787/signal`;
   }
-  return null;
+  return DEFAULT_SIGNALING_URL;
 }
 
 function preferOpus(transceiver: RTCRtpTransceiver | undefined) {
@@ -168,9 +170,12 @@ function scheduleGainAtPerformanceTime(
   const targetTime = Math.max(now, audioContextTimeAtPerformanceTime(context, targetPerformanceMs));
   gain.gain.cancelScheduledValues(now);
   gain.gain.setValueAtTime(0, now);
-  gain.gain.setValueAtTime(targetGain, targetTime);
-  if (targetGain > 0) gain.gain.linearRampToValueAtTime(targetGain, targetTime + 0.012);
-  else gain.gain.setTargetAtTime(0, targetTime, 0.015);
+  if (targetGain > 0) {
+    gain.gain.setValueAtTime(0, targetTime);
+    gain.gain.linearRampToValueAtTime(targetGain, targetTime + 0.012);
+  } else {
+    gain.gain.setTargetAtTime(0, targetTime, 0.015);
+  }
 }
 
 function muteGainNow(context: AudioContext, gain: GainNode | null) {
@@ -399,18 +404,15 @@ export default function BrowserRoom() {
 
   const openSignaling = useCallback(async (): Promise<WebSocket> => {
     const url = signalingUrl();
-    if (!url) {
-      throw new Error('Production signaling is not configured. Set VITE_SIGNALING_URL to the deployed wss:// signaling endpoint.');
-    }
-
+    setStatus('Connecting to the room service. A sleeping free-tier server can take up to a minute to wake…');
     const socket = new WebSocket(url);
     socketRef.current = socket;
 
     await new Promise<void>((resolve, reject) => {
       const timeout = window.setTimeout(() => {
         socket.close();
-        reject(new Error('Signaling connection timed out.'));
-      }, 10_000);
+        reject(new Error('Signaling connection timed out. Check your connection and retry.'));
+      }, 70_000);
 
       socket.onopen = () => {
         window.clearTimeout(timeout);
