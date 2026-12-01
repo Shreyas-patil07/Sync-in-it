@@ -1,3 +1,4 @@
+
 // SPDX-License-Identifier: Apache-2.0
 package com.syncinit.backend
 
@@ -24,15 +25,15 @@ private fun createSessionUsesExpectedContract() {
             MockResponse().setResponseCode(201).setBody(
                 """
                 {
-                  "session_id":"session-123",
-                  "join_code":"ABCD2345",
-                  "host_token":"hhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhh",
-                  "host_name":"Living room",
-                  "protocol_version":1,
-                  "max_speakers":8,
-                  "state":"active",
-                  "created_at":1000.0,
-                  "expires_at":8200.0
+                    "session_id":"session-123",
+                    "join_code":"ABCD2345",
+                    "host_token":"hhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhh",
+                    "host_name":"Living room",
+                    "protocol_version":1,
+                    "max_speakers":8,
+                    "state":"active",
+                    "created_at":1000.0,
+                    "expires_at":8200.0
                 }
                 """.trimIndent()
             )
@@ -63,11 +64,11 @@ private fun joinSendsNormalizedCodeAndPlatform() {
             MockResponse().setResponseCode(201).setBody(
                 """
                 {
-                  "session_id":"session-123",
-                  "device_id":"device-456",
-                  "device_token":"ddddddddddddddddddddddddddddddddddddddddddd",
-                  "state":"joining",
-                  "heartbeat_interval_seconds":5
+                    "session_id":"session-123",
+                    "device_id":"device-456",
+                    "device_token":"ddddddddddddddddddddddddddddddddddddddddddd",
+                    "state":"joining",
+                    "heartbeat_interval_seconds":5
                 }
                 """.trimIndent()
             )
@@ -133,7 +134,10 @@ private fun hostAuthorizationAndConflictArePreserved() {
         val request = server.takeRequest(3, TimeUnit.SECONDS)
             ?: error("session request was not received")
 
-        expect(request.headers["Authorization"] == "Bearer $token", "host bearer token stays in the authorization header")
+        expect(
+            request.headers["Authorization"] == "Bearer $token",
+            "host bearer token stays in the authorization header"
+        )
         expect(request.path == "/api/v1/sessions/session-123", "session path is correctly encoded")
         expect(apiError?.statusCode == 409, "HTTP conflict status is preserved")
         expect(apiError?.errorCode == "protocol_version_mismatch", "backend detail code is preserved")
@@ -145,24 +149,38 @@ private fun hostAuthorizationAndConflictArePreserved() {
 private fun websocketAuthenticatesInFirstFrameAndSendsCommands() {
     val server = MockWebServer()
     server.start()
+
     val received = ArrayBlockingQueue<String>(4)
     val authenticated = CountDownLatch(1)
+    val serverClosed = CountDownLatch(1)
+    val clientClosed = CountDownLatch(1)
+    val serverSocket = java.util.concurrent.atomic.AtomicReference<WebSocket?>()
+
     val serverListener = object : WebSocketListener() {
         override fun onOpen(webSocket: WebSocket, response: okhttp3.Response) {
+            serverSocket.set(webSocket)
             webSocket.send("""{"type":"authenticated","role":"host"}""")
         }
 
         override fun onMessage(webSocket: WebSocket, text: String) {
             received.offer(text)
         }
+
+        override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
+            serverClosed.countDown()
+        }
     }
+
+    var connection: BackendEventConnection? = null
 
     try {
         server.enqueue(MockResponse().withWebSocketUpgrade(serverListener))
+
         val events = ArrayBlockingQueue<BackendEvent>(2)
         val failure = ArrayBlockingQueue<Throwable>(1)
         val token = "s".repeat(43)
-        val connection = BackendApiClient(server.url("/").toString()).openSessionEvents(
+
+        connection = BackendApiClient(server.url("/").toString()).openSessionEvents(
             sessionId = "session-123",
             bearerToken = token,
             listener = object : BackendEventListener {
@@ -174,6 +192,10 @@ private fun websocketAuthenticatesInFirstFrameAndSendsCommands() {
                 override fun onFailure(error: Throwable) {
                     failure.offer(error)
                 }
+
+                override fun onClosed(code: Int, reason: String) {
+                    clientClosed.countDown()
+                }
             }
         )
 
@@ -182,26 +204,54 @@ private fun websocketAuthenticatesInFirstFrameAndSendsCommands() {
         val authFrame = received.poll(3, TimeUnit.SECONDS)
             ?: error("WebSocket authentication frame was not received")
 
-        expect(request.path == "/api/v1/sessions/session-123/ws", "WebSocket uses the session event route")
-        expect(!request.path.orEmpty().contains(token), "bearer token is not put in the URL")
+        expect(
+            request.path == "/api/v1/sessions/session-123/ws",
+            "WebSocket uses the session event route"
+        )
+        expect(
+            !request.path.orEmpty().contains(token),
+            "bearer token is not put in the URL"
+        )
+
         val auth = JsonParser.parseString(authFrame).asJsonObject
         expect(auth.get("type").asString == "authenticate", "authentication is the first client frame")
         expect(auth.get("token").asString == token, "authentication token is sent in the frame")
         expect(authenticated.await(3, TimeUnit.SECONDS), "server events reach the client listener")
 
         expect(
-            connection.sendControlCommand(BackendControlCommand.REQUEST_CLOCK_SYNC, listOf("device-1")),
+            connection.sendControlCommand(
+                BackendControlCommand.REQUEST_CLOCK_SYNC,
+                listOf("device-1")
+            ),
             "host control command is queued"
         )
+
         val commandFrame = received.poll(3, TimeUnit.SECONDS)
             ?: error("control command was not received")
         val command = JsonParser.parseString(commandFrame).asJsonObject
+
         expect(command.get("type").asString == "control.command", "command uses the backend event schema")
         expect(command.get("command").asString == "request_clock_sync", "clock-sync command is serialized")
-        expect(command.getAsJsonArray("target_device_ids").first().asString == "device-1", "target device is serialized")
+        expect(
+            command.getAsJsonArray("target_device_ids").first().asString == "device-1",
+            "target device is serialized"
+        )
+
         failure.poll()?.let { throw it }
-        connection.close()
-} finally {
+
+        check(serverSocket.get()?.close(1000, "test complete") == true) {
+            "Server WebSocket rejected close"
+        }
+
+        check(serverClosed.await(3, TimeUnit.SECONDS)) {
+            "Server WebSocket did not close"
+        }
+
+        check(clientClosed.await(3, TimeUnit.SECONDS)) {
+            "Client WebSocket did not close"
+        }
+    } finally {
+        connection?.close()
         server.shutdown()
     }
 }
