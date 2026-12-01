@@ -21,6 +21,9 @@ from .livekit_media import (
     CHUNK_FRAMES as LIVEKIT_CHUNK_FRAMES,
     CHANNELS as LIVEKIT_CHANNELS,
     PCM_CHUNK_BYTES,
+    INDEXED_PCM_HEADER,
+    INDEXED_PCM_PACKET_BYTES,
+    decode_indexed_pcm_packet,
     SAMPLE_RATE_HZ as LIVEKIT_SAMPLE_RATE_HZ,
     LiveKitNotConfigured,
     LiveKitPcmPublisher,
@@ -34,6 +37,7 @@ JOIN_LIMIT = 20
 JOIN_WINDOW_SECONDS = 60
 MAX_SPEAKERS_HARD_LIMIT = 8
 MAX_WS_MESSAGE_BYTES = 16 * 1024
+PLAYBACK_SCHEDULE_LEAD_NS = 4_500_000_000
 DEVICE_STATES = {
     "joining",
     "syncing",
@@ -339,6 +343,9 @@ def create_app(database_path: str | Path | None = None) -> FastAPI:
     join_attempts: dict[str, list[float]] = {}
     active_media_sockets: dict[str, WebSocket] = {}
     active_media_lock = asyncio.Lock()
+    playback_schedule_lock = asyncio.Lock()
+    scheduled_playback_devices: dict[str, set[str]] = {}
+    current_media_sample_indices: dict[str, int] = {}
 
     app = FastAPI(
         title="Sync In It Session API",
@@ -418,6 +425,93 @@ def create_app(database_path: str | Path | None = None) -> FastAPI:
         ):
             return {"role": "speaker", "client_id": device["id"], "device": device}
         return None
+
+    async def schedule_ready_speakers(
+        session_id: str,
+        candidate_device_ids: set[str] | None = None,
+        *,
+        activate: bool = False,
+    ) -> dict | None:
+        async with playback_schedule_lock:
+            now = time.time()
+            with database.connect() as db:
+                db.execute("BEGIN IMMEDIATE")
+                session = db.execute(
+                    "SELECT state, expires_at, playback_started_at FROM sessions WHERE id = ?",
+                    (session_id,),
+                ).fetchone()
+                if (
+                    not session
+                    or session["state"] != "active"
+                    or session["expires_at"] <= now
+                ):
+                    db.rollback()
+                    return None
+                playback_active = session["playback_started_at"] is not None
+                if activate and playback_active:
+                    db.rollback()
+                    return None
+                if not activate and not playback_active:
+                    db.rollback()
+                    return None
+
+                # Select only connected READY devices. A slow or newly joined
+                # Speaker must not hold the first working Speaker behind a group gate.
+                connected = await manager.connected_devices(session_id)
+                with database.connect() as read_db:
+                    rows = read_db.execute(
+                        "SELECT id, state FROM devices WHERE session_id = ?",
+                        (session_id,),
+                    ).fetchall()
+                ready = {row["id"] for row in rows if row["state"] == "ready"}
+                targets = connected.intersection(ready)
+                if candidate_device_ids is not None:
+                    targets.intersection_update(candidate_device_ids)
+                already_scheduled = scheduled_playback_devices.setdefault(session_id, set())
+                targets.difference_update(already_scheduled)
+                if not targets:
+                    db.rollback()
+                    return None
+
+                if activate:
+                    db.execute(
+                        "UPDATE sessions SET playback_started_at = ? "
+                        "WHERE id = ? AND playback_started_at IS NULL",
+                        (now, session_id),
+                    )
+                db.commit()
+
+            start_at_ns = time.monotonic_ns() + PLAYBACK_SCHEDULE_LEAD_NS
+            start_sample_index = current_media_sample_indices.get(session_id, 0)
+            delivered = await manager.send_speakers(
+                session_id,
+                {
+                    "type": "playback.scheduled",
+                    "start_at_server_monotonic_ns": start_at_ns,
+                    "start_at_sample_index": start_sample_index,
+                },
+                target_device_ids=sorted(targets),
+            )
+            if delivered:
+                scheduled_playback_devices.setdefault(session_id, set()).update(delivered)
+
+            if activate and not delivered:
+                # No Speaker armed the initial start. Permit a retry on the next
+                # READY event rather than leaving an unstarted session half-active.
+                with database.connect() as db:
+                    db.execute(
+                        "UPDATE sessions SET playback_started_at = NULL "
+                        "WHERE id = ? AND playback_started_at = ?",
+                        (session_id, now),
+                    )
+
+            if not delivered:
+                return None
+            return {
+                "start_at_server_monotonic_ns": start_at_ns,
+                "start_at_sample_index": start_sample_index,
+                "speaker_count": len(delivered),
+            }
 
     @app.get("/healthz")
     def health():
@@ -506,9 +600,6 @@ def create_app(database_path: str | Path | None = None) -> FastAPI:
             ):
                 db.rollback()
                 raise HTTPException(status_code=404, detail="session_not_found")
-            if session["playback_started_at"] is not None:
-                db.rollback()
-                raise HTTPException(status_code=409, detail="playback_already_started")
             if payload.protocol_version != session["protocol_version"]:
                 db.rollback()
                 raise HTTPException(status_code=409, detail="protocol_version_mismatch")
@@ -630,6 +721,8 @@ def create_app(database_path: str | Path | None = None) -> FastAPI:
                 "occurred_at": now,
             },
         )
+        if payload.state == "ready":
+            await schedule_ready_speakers(session_id, {device["id"]})
         return {"ok": True, "device_id": device["id"], "state": payload.state}
 
     @app.post("/api/v1/sessions/{session_id}/livekit-token")
@@ -645,8 +738,6 @@ def create_app(database_path: str | Path | None = None) -> FastAPI:
             ).fetchone()
         if not session or session["state"] != "active" or session["expires_at"] <= time.time():
             raise HTTPException(status_code=401, detail="invalid_session")
-        if identity["role"] == "speaker" and session["playback_started_at"] is not None:
-            raise HTTPException(status_code=409, detail="playback_already_started")
 
         try:
             server_url, _, _ = livekit_settings()
@@ -702,77 +793,14 @@ def create_app(database_path: str | Path | None = None) -> FastAPI:
 
     @app.post("/api/v1/sessions/{session_id}/playback/schedule")
     async def schedule_playback(session_id: str, host=Depends(require_host)):
-        now = time.time()
-        with database.connect() as db:
-            db.execute("BEGIN IMMEDIATE")
-            session = db.execute(
-                "SELECT state, expires_at, playback_started_at FROM sessions WHERE id = ?",
-                (session_id,),
-            ).fetchone()
-            if (
-                not session
-                or session["state"] != "active"
-                or session["expires_at"] <= now
-            ):
-                db.rollback()
-                raise HTTPException(status_code=401, detail="invalid_session")
-            if session["playback_started_at"] is not None:
-                db.rollback()
-                raise HTTPException(status_code=409, detail="playback_already_scheduled")
+        connected = await manager.connected_devices(session_id)
+        if not connected:
+            raise HTTPException(status_code=409, detail="no_connected_speakers")
 
-            # Snapshot active sockets while holding the same SQLite write lock used
-            # by Speaker WebSocket admission. This makes cohort selection atomic.
-            connected = await manager.connected_devices(session_id)
-            if not connected:
-                db.rollback()
-                raise HTTPException(status_code=409, detail="no_connected_speakers")
-
-            rows = db.execute(
-                "SELECT id, state, last_seen_at FROM devices WHERE session_id = ?",
-                (session_id,),
-            ).fetchall()
-            # A recently joined device must finish connecting and report READY before
-            # the shared timeline is committed. Old, disconnected records do not block.
-            recently_active = {
-                row["id"]
-                for row in rows
-                if now - row["last_seen_at"] <= 15
-            }
-            ready = {row["id"] for row in rows if row["state"] == "ready"}
-            if not recently_active.issubset(connected) or not connected.issubset(ready):
-                db.rollback()
-                raise HTTPException(status_code=409, detail="speakers_not_ready")
-
-            start_at_ns = time.monotonic_ns() + 4_500_000_000
-            db.execute(
-                "UPDATE sessions SET playback_started_at = ? WHERE id = ?",
-                (now, session_id),
-            )
-            db.commit()
-
-        message = {
-            "type": "playback.scheduled",
-            "start_at_server_monotonic_ns": start_at_ns,
-        }
-        delivered = await manager.send_speakers(
-            session_id,
-            message,
-            target_device_ids=sorted(connected),
-        )
-        if set(delivered) != connected:
-            await manager.send_speakers(
-                session_id,
-                {"type": "playback.cancelled", "reason": "schedule-delivery-failed"},
-                target_device_ids=delivered,
-            )
-            # Keep the start boundary closed: some Speakers may already have armed
-            # the schedule, so accepting a new participant would be unsafe.
-            raise HTTPException(status_code=503, detail="playback_schedule_delivery_failed")
-
-        return {
-            "start_at_server_monotonic_ns": start_at_ns,
-            "speaker_count": len(delivered),
-        }
+        schedule = await schedule_ready_speakers(session_id, activate=True)
+        if schedule is None:
+            raise HTTPException(status_code=409, detail="speakers_not_ready")
+        return schedule
 
     @app.delete("/api/v1/sessions/{session_id}", status_code=204)
     async def close_session(session_id: str, host=Depends(require_host)):
@@ -785,6 +813,9 @@ def create_app(database_path: str | Path | None = None) -> FastAPI:
         await manager.close_session(
             session_id, {"type": "session.closed", "occurred_at": now}
         )
+        async with playback_schedule_lock:
+            scheduled_playback_devices.pop(session_id, None)
+            current_media_sample_indices.pop(session_id, None)
         async with active_media_lock:
             media_socket = active_media_sockets.get(session_id)
         if media_socket:
@@ -857,7 +888,7 @@ def create_app(database_path: str | Path | None = None) -> FastAPI:
 
             with database.connect() as db:
                 session = db.execute(
-                    "SELECT state, expires_at FROM sessions WHERE id = ?",
+                    "SELECT state, expires_at, playback_started_at FROM sessions WHERE id = ?",
                     (session_id,),
                 ).fetchone()
             if not session or session["state"] != "active" or session["expires_at"] <= time.time():
@@ -874,12 +905,22 @@ def create_app(database_path: str | Path | None = None) -> FastAPI:
                 await websocket.close(code=1011, reason="livekit-not-configured")
                 return
 
+            if session["playback_started_at"] is not None:
+                await websocket.close(
+                    code=4410,
+                    reason="active-playback-media-restart-requires-new-session",
+                )
+                return
+
             async with active_media_lock:
                 if session_id in active_media_sockets:
                     await websocket.close(code=4409, reason="host-media-already-connected")
                     return
                 active_media_sockets[session_id] = websocket
                 registered = True
+
+            async with playback_schedule_lock:
+                current_media_sample_indices[session_id] = 0
 
             await publisher.start()
             await websocket.send_json({
@@ -888,9 +929,13 @@ def create_app(database_path: str | Path | None = None) -> FastAPI:
                 "channels": LIVEKIT_CHANNELS,
                 "chunk_frames": LIVEKIT_CHUNK_FRAMES,
                 "chunk_bytes": PCM_CHUNK_BYTES,
+                "packet_header_bytes": INDEXED_PCM_HEADER.size,
+                "packet_bytes": INDEXED_PCM_PACKET_BYTES,
+                "sample_indexed": True,
             })
 
             frame_count = 0
+            next_sample_index = 0
             while True:
                 message = await websocket.receive()
                 if message.get("type") == "websocket.disconnect":
@@ -902,10 +947,18 @@ def create_app(database_path: str | Path | None = None) -> FastAPI:
                         "code": "binary_pcm_frames_required",
                     })
                     continue
-                if len(pcm) != PCM_CHUNK_BYTES:
-                    await websocket.close(code=4400, reason="invalid-pcm-frame-size")
+                try:
+                    first_sample_index, pcm16le = decode_indexed_pcm_packet(pcm)
+                except ValueError:
+                    await websocket.close(code=4400, reason="invalid-indexed-pcm-packet")
                     break
-                await publisher.publish(pcm)
+                if first_sample_index != next_sample_index:
+                    await websocket.close(code=4400, reason="noncontiguous-pcm-sample-index")
+                    break
+                async with playback_schedule_lock:
+                    await publisher.publish_indexed_pcm(first_sample_index, pcm16le)
+                    next_sample_index += LIVEKIT_CHUNK_FRAMES
+                    current_media_sample_indices[session_id] = next_sample_index
                 frame_count += 1
                 if frame_count % 250 == 0:
                     await websocket.send_json({
@@ -957,19 +1010,6 @@ def create_app(database_path: str | Path | None = None) -> FastAPI:
             client_id = identity["client_id"]
             with database.connect() as db:
                 db.execute("BEGIN IMMEDIATE")
-                if identity["role"] == "speaker":
-                    session = db.execute(
-                        "SELECT playback_started_at FROM sessions WHERE id = ?",
-                        (session_id,),
-                    ).fetchone()
-                    if not session or session["playback_started_at"] is not None:
-                        db.rollback()
-                        await websocket.close(
-                            code=4403,
-                            reason="playback-already-started",
-                        )
-                        return
-
                 previous = await manager.register(
                     session_id, client_id, identity["role"], websocket
                 )
@@ -1027,6 +1067,13 @@ def create_app(database_path: str | Path | None = None) -> FastAPI:
                         "host_connected": await manager.is_host_connected(session_id),
                     }
                 )
+                with database.connect() as db:
+                    current_device = db.execute(
+                        "SELECT state FROM devices WHERE session_id = ? AND id = ?",
+                        (session_id, client_id),
+                    ).fetchone()
+                if current_device and current_device["state"] == "ready":
+                    await schedule_ready_speakers(session_id, {client_id})
                 await manager.send_host(
                     session_id,
                     {
@@ -1105,6 +1152,8 @@ def create_app(database_path: str | Path | None = None) -> FastAPI:
                             "server_time": now,
                         }
                     )
+                    if state_message.state == "ready":
+                        await schedule_ready_speakers(session_id, {client_id})
                     continue
 
                 if message_type == "control.command" and identity["role"] == "host":
@@ -1195,6 +1244,9 @@ def create_app(database_path: str | Path | None = None) -> FastAPI:
             if registered and identity and client_id:
                 removed = await manager.unregister(session_id, client_id, websocket)
                 if removed:
+                    if identity["role"] == "speaker":
+                        async with playback_schedule_lock:
+                            scheduled_playback_devices.get(session_id, set()).discard(client_id)
                     with database.connect() as db:
                         session = db.execute(
                             "SELECT state FROM sessions WHERE id = ?", (session_id,)
