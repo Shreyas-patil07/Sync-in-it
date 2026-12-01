@@ -11,6 +11,7 @@ The Browser Studio is the second product surface in Sync In It. Open it at `/bro
 - Up to eight Speaker peers per Host in the signaling service.
 - NTP-inspired clock probes, a readiness gate, and a future-time output-unmute command.
 - Host controls for per-Speaker trim, virtual listening-source position, distance-based gain, low-pass cutoff and per-Speaker timing nudge.
+- Host metronome mixed into the outgoing WebRTC media stream, with adjustable 40–240 BPM and 2–8 beats per bar; beat 1 receives an accent.
 - Room chat with message-length validation and per-connection rate limiting.
 - Secure-context checks and an explicit signaling-origin allowlist.
 
@@ -112,7 +113,7 @@ This is a browser-audio mode with the capabilities listed above, not a claim of 
 
 - No provider-backed music search or catalogue browsing is implemented; playback uses user-selected local audio, microphone, or shared-tab audio.
 - No lyric synchronization or provider integration is implemented.
-- No metronome control is implemented in this browser mode yet.
+- No metronome subdivision, swing, tap-tempo, or per-Speaker metronome offset controls are implemented; the click is mixed into the shared Host media stream.
 - No persistent room, playlist, or chat history exists; signaling rooms and messages are process-local.
 - The media topology is Host-to-each-Speaker peer-to-peer. Host upload bandwidth grows with every Speaker.
 - Browser-owned WebRTC jitter buffers and operating-system audio output are not sample-addressable. NTP-inspired clock fitting and scheduled gain release do not guarantee sample-accurate or acoustically aligned playback.
