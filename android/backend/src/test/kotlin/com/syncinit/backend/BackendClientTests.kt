@@ -3,6 +3,8 @@ package com.syncinit.backend
 
 import com.google.gson.JsonParser
 import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.Dispatcher
+import okhttp3.mockwebserver.RecordedRequest
 import okhttp3.mockwebserver.MockWebServer
 import okhttp3.WebSocket
 import okhttp3.WebSocketListener
@@ -204,12 +206,69 @@ private fun websocketAuthenticatesInFirstFrameAndSendsCommands() {
     }
 }
 
+private fun indexedPcmPacketPreservesTheSourceTimeline() {
+    val pcm = ByteArray(BackendIndexedPcmPacket.PCM_BYTES) { (it % 127).toByte() }
+    val expectedSample = 3L * BackendIndexedPcmPacket.FRAMES_PER_PACKET
+    val encoded = BackendIndexedPcmPacket.encode(expectedSample, pcm)
+    val decoded = BackendIndexedPcmPacket.decode(encoded)
+
+    expect(
+        encoded.size == BackendIndexedPcmPacket.HEADER_BYTES + BackendIndexedPcmPacket.PCM_BYTES,
+        "indexed PCM header and payload sizes are stable"
+    )
+    expect(decoded.firstSampleIndex == expectedSample, "source sample index survives encoding")
+    expect(decoded.pcm16LittleEndian.contentEquals(pcm), "PCM payload survives encoding")
+
+    var invalidIndexRejected = false
+    try {
+        BackendIndexedPcmPacket.encode(1L, pcm)
+    } catch (_: IllegalArgumentException) {
+        invalidIndexRejected = true
+    }
+    expect(invalidIndexRejected, "unaligned sample indexes are rejected")
+}
+
+private fun pairedClockProbesUseServerMonotonicTime() {
+    val server = MockWebServer()
+    val knownOffsetNs = 2_750_000_000L
+    server.dispatcher = object : Dispatcher() {
+        override fun dispatch(request: RecordedRequest): MockResponse {
+            expect(
+                request.path == "/api/v1/sessions/session-clock/clock",
+                "clock probe uses the authenticated session clock endpoint"
+            )
+            val serverTimeNs = System.nanoTime() + knownOffsetNs
+            return MockResponse().setResponseCode(200).setBody(
+                """{"server_monotonic_ns":$serverTimeNs}"""
+            )
+        }
+    }
+    server.start()
+    try {
+        val client = BackendApiClient(server.url("/").toString())
+        val offset = client.estimateServerClockOffsetNs(
+            sessionId = "session-clock",
+            bearerToken = "h".repeat(40),
+            sampleCount = 3
+        )
+        expect(
+            kotlin.math.abs(offset - knownOffsetNs) < 50_000_000L,
+            "paired probes estimate the server-minus-local monotonic offset"
+        )
+        expect(server.requestCount == 6, "three paired probes issue six requests")
+    } finally {
+        server.shutdown()
+    }
+}
+
 fun main() {
     createSessionUsesExpectedContract()
     joinSendsNormalizedCodeAndPlatform()
     hostAuthorizationAndConflictArePreserved()
     speakerCanLeaveItsOwnBackendSession()
     websocketAuthenticatesInFirstFrameAndSendsCommands()
+    indexedPcmPacketPreservesTheSourceTimeline()
+    pairedClockProbesUseServerMonotonicTime()
     runBackendSessionCoordinatorTests()
     println("Backend client and session coordinator contract tests passed.")
 }
