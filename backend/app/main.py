@@ -794,7 +794,13 @@ def create_app(database_path: str | Path | None = None) -> FastAPI:
             or session["expires_at"] <= time.time()
         ):
             raise HTTPException(status_code=401, detail="invalid_session")
-        return {"server_monotonic_ns": time.monotonic_ns()}
+        server_receive_ns = time.monotonic_ns()
+        server_send_ns = time.monotonic_ns()
+        return {
+            "server_monotonic_ns": server_send_ns,
+            "server_receive_monotonic_ns": server_receive_ns,
+            "server_send_monotonic_ns": server_send_ns,
+        }
 
     @app.post("/api/v1/sessions/{session_id}/playback/schedule")
     async def schedule_playback(session_id: str, host=Depends(require_host)):
