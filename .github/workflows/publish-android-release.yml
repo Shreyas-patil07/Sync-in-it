@@ -1,4 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
+# Release candidates run backend API and Android unit tests before APK publication.
 name: Publish Android Release
 
 on:
