@@ -1,31 +1,23 @@
 {
   "name": "sync-in-it-frontend",
   "private": true,
-  "version": "0.2.0",
-  "packageManager": "npm@10.9.2",
-  "engines": {
-    "node": "22.x"
-  },
+  "version": "0.1.0",
+  "type": "module",
   "scripts": {
-    "dev": "next dev",
-    "build": "next build",
-    "start": "next start",
-    "typecheck": "tsc --noEmit"
+    "dev": "vite",
+    "build": "tsc -b && vite build",
+    "preview": "vite preview"
   },
   "dependencies": {
     "lucide-react": "^1.83.0",
-    "next": "15.5.29",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"
   },
   "devDependencies": {
-    "@tailwindcss/postcss": "^4.1.18",
-    "@types/node": "^22.19.0",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
-    "postcss": "^8.5.6",
-    "tailwindcss": "^4.1.18",
-    "typescript": "^5.9.3"
-  },
-  "description": "Next.js App Router frontend for Sync In It Lite"
+    "@vitejs/plugin-react": "^6.3.0",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.0"
+  }
 }
