@@ -44,7 +44,7 @@ export function SiteFooter() {
       <div className="shell footer-main">
         <div className="footer-brand">
           <Brand />
-          <p>One source. Many listeners.<br />Lite is the current product.<br />Native Android and iOS are next.</p>
+          <p>One source. Many listeners.<br />Lite is the current product.<br />Android is in development; iOS is planned next.</p>
         </div>
         <div className="footer-columns">
           <div>
