@@ -28,7 +28,7 @@ export default function HomePage() {
     applicationCategory: "MultimediaApplication",
     operatingSystem: "Web",
     description: "A multi-device listening experience with shared audio, browser-side decoding, room timing and per-device playback controls.",
-    url: "https://sync-in-it.vercel.app/lite",
+    url: "https://syncmp3.vercel.app/lite",
   };
 
   return (
@@ -51,7 +51,7 @@ export default function HomePage() {
             </div>
             <div className="hero-status" aria-label="Product status">
               <span className="status-point" aria-hidden="true" /><span>Lite / Active development</span>
-              <span className="status-separator" aria-hidden="true">·</span><span>Native Android and iOS / Planned</span>
+              <span className="status-separator" aria-hidden="true">·</span><span>Android / In development · iOS / Planned</span>
             </div>
           </div>
         </div>
@@ -93,13 +93,13 @@ export default function HomePage() {
               </div>
             </article>
             <article className="milestone-card">
-              <span className="milestone-index">NEXT</span><div><h3>Native Android + iOS</h3><b>Planned development stream</b>
-                <p>Kotlin / Jetpack Compose and Swift / SwiftUI, with native decoding, output, scheduling, networking, cache and QR scanning.</p>
+              <span className="milestone-index">NEXT</span><div><h3>Native mobile clients</h3><b>Android in development / iOS planned</b>
+                <p>Android is being built with Kotlin / Jetpack Compose. iOS is planned with Swift / SwiftUI and the same versioned room protocol.</p>
                 <a className="inline-link" href="https://github.com/Shreyas-patil07/Sync-in-it/blob/main/docs/future/Native_Android_iOS_Apps.md" target="_blank" rel="noreferrer">Read the native app plan <ArrowUpRight size={15} aria-hidden="true" /></a>
               </div>
             </article>
           </div>
-          <p className="validation-footnote">The native clients are not implemented yet. Their shared protocol and connection to the Node room service must be designed before mobile networking begins.</p>
+          <p className="validation-footnote">Android room connection and protocol negotiation are underway. End-to-end native audio playback and measured acoustic synchronization are not yet complete.</p>
         </div>
       </section>
 
