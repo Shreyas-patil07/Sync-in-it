@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import { useEffect, useState } from 'react';
+import type { ReactNode } from 'react';
 import BrowserRoom from './browser/BeatSyncRoom';
 
 const REPO = 'https://github.com/Shreyas-patil07/Sync-in-it';
@@ -34,7 +35,7 @@ function usePage(): [Page, (page: NavigablePage) => void] {
   return [page, navigate];
 }
 
-function Eyebrow({ children }: { children: React.ReactNode }) {
+function Eyebrow({ children }: { children: ReactNode }) {
   return <p className="eyebrow"><span className="eyebrow-mark" />{children}</p>;
 }
 
@@ -110,7 +111,7 @@ function Capabilities() {
   </section>;
 }
 
-function Workstreams() {
+function Workstreams({ navigate }: { navigate: (page: NavigablePage) => void }) {
   return <section className="section milestones-section" id="workstreams">
     <div className="shell">
       <div className="section-heading" data-reveal>
@@ -125,7 +126,7 @@ function Workstreams() {
             <h3>Browser Studio</h3>
             <b>Current primary stream</b>
             <p>React + TypeScript frontend, Node.js BeatSync room service, shared audio uploads and browser-side scheduled playback.</p>
-            <a className="inline-link" href="/browser" onClick={(event) => { event.preventDefault(); window.history.pushState({}, '', '/browser'); window.dispatchEvent(new PopStateEvent('popstate')); window.scrollTo({ top: 0, behavior: 'smooth' }); }}>Launch Browser Studio <Arrow /></a>
+            <button className="inline-link" onClick={() => navigate('browser')}>Launch Browser Studio <Arrow /></button>
           </div>
         </article>
         <article className="milestone-card" data-reveal>
@@ -186,7 +187,7 @@ function Home({ navigate }: { navigate: (page: NavigablePage) => void }) {
   return <main id="main-content">
     <Hero navigate={navigate} />
     <Capabilities />
-    <Workstreams />
+    <Workstreams navigate={navigate} />
     <FAQ />
     <section className="closing-section shell" data-reveal>
       <div className="closing-content">
