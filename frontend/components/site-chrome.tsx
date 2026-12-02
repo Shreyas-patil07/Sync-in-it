@@ -11,7 +11,7 @@ const DIRECTION_DOC = REPOSITORY + "/blob/main/docs/00_Project_Direction.md";
 function Brand() {
   return (
     <Link className="brand brand-compact" href="/" aria-label="Sync In It home">
-      <Image src="/images/sync_in_it.png" alt="" width={30} height={30} sizes="30px" />
+      <Image src="/images/sync_in_it.svg" alt="" width={30} height={30} sizes="30px" />
       <span>sync<span className="brand-accent">in</span>it</span>
     </Link>
   );
