@@ -1,6 +1,6 @@
 # Sync In It Frontend
 
-The Next.js App Router website and Lite browser client. Lite is the active primary product; native Android and iOS are the next planned development stream.
+The Next.js App Router website and Lite browser client. Lite is the active primary product; native Android is in development and iOS is planned next.
 
 ## Stack
 
