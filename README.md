@@ -1,7 +1,7 @@
 # Sync In It
 
 <p align="center">
-  <img src="frontend/public/images/sync_in_it.png" alt="Sync In It logo" width="260" />
+  <img src="frontend/public/images/sync_in_it.svg" alt="Sync In It logo" width="260" />
 </p>
 
 > A multi-device listening experience. Lite is the current browser product; the fresh native Android client is now under development, with iOS to follow.
