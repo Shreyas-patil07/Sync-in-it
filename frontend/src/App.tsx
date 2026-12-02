@@ -98,7 +98,7 @@ function Header({ page, navigate }: { page: Page; navigate: (page: NavigablePage
       </button>
       <div id="primary-navigation-menu" className="nav-menu">
         <a href="/" onClick={(event) => { event.preventDefault(); closeMenu(); navigate('home'); }} aria-current={page === 'home' ? 'page' : undefined}>Overview</a>
-        <a className="nav-browser" href="/lite" onClick={(event) => { event.preventDefault(); closeMenu(); navigate('lite'); }} aria-current={page === 'lite' ? 'page' : undefined}>Lite</a>
+        <a className="nav-browser" href="/lite" onClick={(event) => { event.preventDefault(); closeMenu(); navigate('lite'); }} aria-current={page === 'lite' ? 'page' : undefined}>Lite <Arrow /></a>
         <a className="nav-source" href={ANDROID_DOWNLOAD} onClick={closeMenu}>Download <span aria-hidden="true">↓</span></a>
       </div>
     </nav>
