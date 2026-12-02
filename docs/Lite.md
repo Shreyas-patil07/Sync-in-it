@@ -7,7 +7,7 @@ Lite is Sync In It's browser-based, multi-device listening experience, built fro
 
 ## Product name and URL compatibility
 
-The canonical product route is now **`/lite`**. The previous `/browser` route permanently redirects to `/lite` (HTTP 308), preserving existing bookmarks and shared links. The internal `frontend/src/browser/` source directory and `browser-signaling/` service name are implementation identifiers, not the public product name. The internal `frontend/src/browser/` source directory and `browser-signaling/` service name are implementation identifiers, not the public product name.
+The canonical product route is now **`/lite`**. The previous `/browser` route permanently redirects to `/lite` (HTTP 308), preserving existing bookmarks and shared links. The internal `frontend/src/browser/` source directory and `browser-signaling/` service name are implementation identifiers, not the public product name.
 
 ## Implemented features
 
