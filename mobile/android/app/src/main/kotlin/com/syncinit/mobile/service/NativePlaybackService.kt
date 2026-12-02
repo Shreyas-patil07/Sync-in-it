@@ -176,9 +176,6 @@ class NativePlaybackService : Service() {
             _uiState.update { it.copy(message = "Only the Host can upload an audio file.") }
             return
         }
-        activeDownloadJob?.cancel()
-        activeDownloadJob = null
-        trackLoadGeneration++
         serviceScope.launch {
             _uiState.update {
                 it.copy(isUploading = true, message = "Uploading audio to the room…", playbackMessage = "Upload in progress.")
@@ -191,10 +188,9 @@ class NativePlaybackService : Service() {
                     token,
                     uri,
                 )
-                upsertTrack(track, "Preparing on this device…")
-                prepareTrack(track, uri)
+                upsertTrack(track, "Added to queue")
                 _uiState.update {
-                    it.copy(isUploading = false, message = "Uploaded ${track.name}. Wait for Speakers to finish preparing it.")
+                    it.copy(isUploading = false, message = "Uploaded ${track.name} to the queue. Current playback was left unchanged.")
                 }
             } catch (error: Throwable) {
                 _uiState.update {
@@ -294,8 +290,8 @@ class NativePlaybackService : Service() {
                 event.tracks.lastOrNull()?.let(::downloadAndPrepare)
             }
             "track-added" -> event.track?.let { track ->
-                upsertTrack(track, if (_uiState.value.role == "Host") "Uploaded" else "Downloading…")
-                if (_uiState.value.role == "Speaker") downloadAndPrepare(track)
+                // Adding to the queue must never change the currently selected or playing track.
+                upsertTrack(track, "In queue")
             }
             "track-selected" -> {
                 val selected = _uiState.value.tracks.firstOrNull { it.track.id == event.trackId }?.track
@@ -393,6 +389,7 @@ class NativePlaybackService : Service() {
         activeDownloadJob?.cancel()
         val generation = ++trackLoadGeneration
         scheduler.removeCallbacksAndMessages(scheduleToken)
+        player.pause()
         player.stop()
         player.clearMediaItems()
         activeTrackId = track.id
@@ -445,6 +442,7 @@ class NativePlaybackService : Service() {
                 playbackMessage = "Preparing audio decoder…",
             )
         }
+        player.pause()
         player.stop()
         player.clearMediaItems()
         player.setMediaItem(
