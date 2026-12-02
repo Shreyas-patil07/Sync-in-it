@@ -37,7 +37,7 @@ The active service does **not** expose the retired FastAPI session API or LiveKi
 Requirements for Lite: Node.js 22+ and npm.
 
     cd browser-signaling
-    npm install
+    npm ci
     npm test
 
     cd ../frontend
