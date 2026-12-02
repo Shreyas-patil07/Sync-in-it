@@ -68,7 +68,7 @@ class NativeProtocolTest {
     @Test
     fun parsesHandshakeCapabilities() {
         val event = NativeProtocol.parseServerEvent(
-            """{"type":"hello-ack","requestId":"hello-id","protocolVersion":1,"platform":"android","peerId":"peer-1","serverTime":1796220000000,"capabilities":["rooms","shared-audio","scheduled-playback","ntp-clock"]}""",
+            """{"type":"hello-ack","requestId":"hello-id","protocolVersion":1,"platform":"android","peerId":"peer-1","serverTime":1796220000000,"capabilities":["rooms","shared-audio","scheduled-playback","ntp-clock","chat"]}""",
         )
         assertNotNull(event)
         assertEquals(1, event?.protocolVersion)
