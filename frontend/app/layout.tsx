@@ -14,7 +14,8 @@ export const metadata: Metadata = {
   applicationName: SITE_NAME,
   alternates: { canonical: "/" },
   icons: {
-    icon: [{ url: "/images/sync_in_it.png", type: "image/png" }],
+    icon: [{ url: "/images/sync_in_it.svg", type: "image/svg+xml" }],
+    // Apple touch icons use the PNG fallback for broad device compatibility.
     apple: [{ url: "/images/sync_in_it.png", type: "image/png" }],
   },
   openGraph: {
