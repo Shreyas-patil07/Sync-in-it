@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react';
 import BrowserRoom from './browser/BeatSyncRoom';
 
 const REPO = 'https://github.com/Shreyas-patil07/Sync-in-it';
+const ANDROID_DOWNLOAD = REPO + '/releases/latest/download/app-release.apk';
 const LITE_DOC = REPO + '/blob/main/docs/Lite.md';
 const MOBILE_DOC = REPO + '/blob/main/docs/future/Native_Android_iOS_Apps.md';
 const DIRECTION_DOC = REPO + '/blob/main/docs/00_Project_Direction.md';
@@ -94,7 +95,7 @@ function Header({ page, navigate }: { page: Page; navigate: (page: NavigablePage
       <div id="primary-navigation-menu" className="nav-menu">
         <a href="/" onClick={(event) => { event.preventDefault(); closeMenu(); navigate('home'); }} aria-current={page === 'home' ? 'page' : undefined}>Overview</a>
         <a className="nav-browser" href="/lite" onClick={(event) => { event.preventDefault(); closeMenu(); navigate('lite'); }} aria-current={page === 'lite' ? 'page' : undefined}>Lite</a>
-        <a className="nav-source" href={MOBILE_DOC} target="_blank" rel="noreferrer" onClick={closeMenu}>Native apps <span aria-hidden="true">↗</span></a>
+        <a className="nav-source" href={ANDROID_DOWNLOAD} onClick={closeMenu}>Download <span aria-hidden="true">↓</span></a>
         <a className="nav-source" href={REPO} target="_blank" rel="noreferrer" onClick={closeMenu}>GitHub <span aria-hidden="true">↗</span></a>
       </div>
     </nav>
@@ -112,8 +113,8 @@ function Hero({ navigate }: { navigate: (page: NavigablePage) => void }) {
         <h1 id="hero-title">Listen together.<br /><span className="hero-gradient">On every device.</span></h1>
         <p className="hero-lede">Start a room, upload a track and invite others to listen. Each device downloads and plays the track locally, with controls for the Host and Speakers.</p>
         <div className="hero-actions">
-          <button className="button button-primary" onClick={() => navigate('lite')}>Open Lite <Arrow /></button>
-          <a className="button button-secondary" href={LITE_DOC} target="_blank" rel="noreferrer">How it works <Arrow diagonal /></a>
+          <a className="button button-primary" href={ANDROID_DOWNLOAD}>Download <span aria-hidden="true">↓</span></a>
+          <button className="button button-secondary" onClick={() => navigate('lite')}>Open Lite <Arrow /></button>
         </div>
       </div>
     </div>
@@ -150,7 +151,7 @@ function Workstreams({ navigate }: { navigate: (page: NavigablePage) => void }) 
     <div className="shell">
       <div className="section-heading" data-reveal>
         <h2>Available now.<br /><span className="heading-gradient">In development.</span></h2>
-        <p>Lite is available in the browser. Native Android is in development, and an iOS app is planned.</p>
+        <p>Lite and the Android app are available now. The iOS app is in development.</p>
       </div>
       <div className="milestone-grid">
         <article className="milestone-card" data-reveal>
@@ -163,10 +164,10 @@ function Workstreams({ navigate }: { navigate: (page: NavigablePage) => void }) 
         </article>
         <article className="milestone-card" data-reveal>
           <div>
-            <h3>Native Android + iOS</h3>
-            <b>Android in development · iOS planned</b>
-            <p>The Android app is being built with Kotlin. An iOS app using Swift is planned.</p>
-            <a className="inline-link" href={MOBILE_DOC} target="_blank" rel="noreferrer">Read the native app plan <Arrow diagonal /></a>
+            <h3>Android + iOS</h3>
+            <b>Android available · iOS in development</b>
+            <p>The Android APK is available for Android 8.0 and newer. The iOS app is in development.</p>
+            <a className="inline-link" href={ANDROID_DOWNLOAD}>Download Android <span aria-hidden="true">↓</span></a>
           </div>
         </article>
       </div>
@@ -177,7 +178,7 @@ function Workstreams({ navigate }: { navigate: (page: NavigablePage) => void }) 
 const questions = [
   { question: 'What is Lite?', answer: 'Lite is the browser app for listening to a track together across multiple devices.' },
   { question: 'Will playback start at exactly the same time on every device?', answer: 'Not necessarily. Clock-based scheduling aligns target playback times, but browsers, operating systems, DACs and speakers have different output paths. Timing differences must be measured on physical devices.' },
-  { question: 'Are native Android and iOS apps available?', answer: 'Not yet. They are the next planned development stream. The proposed stacks are Kotlin with Jetpack Compose for Android and Swift with SwiftUI for iOS.' },
+  { question: 'Is there a native mobile app?', answer: 'Yes. Sync In It for Android 0.2.9 is available as a direct APK download for Android 8.0 and newer. The iOS app is in development.' },
   { question: 'Is the old LiveKit Android app still supported?', answer: 'No. The Python/FastAPI + LiveKit system has been retired from the active product and Render deployment. Previously published APKs are historical and unsupported.' },
 ];
 
@@ -202,9 +203,9 @@ function FAQ() {
 function Footer() {
   return <footer className="site-footer">
     <div className="shell footer-main">
-      <div className="footer-brand"><Brand compact /><p>Play the same track on multiple devices.</p></div>
+      <div className="footer-brand"><Brand compact /><p>Android available · iOS in development.</p></div>
       <div className="footer-columns">
-        <div><span>PRODUCT</span><a href="/lite">Lite</a><a href={LITE_DOC} target="_blank" rel="noreferrer">Lite architecture</a><a href={MOBILE_DOC} target="_blank" rel="noreferrer">Native app direction</a></div>
+        <div><span>PRODUCT</span><a href="/lite">Lite</a><a href={LITE_DOC} target="_blank" rel="noreferrer">Lite architecture</a><a href={ANDROID_DOWNLOAD}>Download Android</a><a href={MOBILE_DOC} target="_blank" rel="noreferrer">iOS development</a></div>
         <div><span>PROJECT</span><a href={DIRECTION_DOC} target="_blank" rel="noreferrer">Project details</a><a href={REPO} target="_blank" rel="noreferrer">GitHub ↗</a></div>
       </div>
     </div>
@@ -224,7 +225,7 @@ function Home({ navigate }: { navigate: (page: NavigablePage) => void }) {
         <p>Open Lite, start a room and invite others to join from their devices.</p>
         <div className="closing-actions">
           <button className="button button-light" onClick={() => navigate('lite')}>Open Lite <Arrow /></button>
-          <a className="button button-outline-light" href={MOBILE_DOC} target="_blank" rel="noreferrer">Native app roadmap</a>
+          <a className="button button-outline-light" href={MOBILE_DOC} target="_blank" rel="noreferrer">iOS development</a>
         </div>
       </div>
       <img className="closing-logo" src="/images/sync_in_it.png" alt="" aria-hidden="true" />
@@ -237,10 +238,10 @@ function LegacyPage({ navigate }: { navigate: (page: NavigablePage) => void }) {
     <section className="downloads-hero shell">
       <h1>Old Android preview.<br /><span className="hero-gradient">No longer supported.</span></h1>
       <p>The previous Android cloud client depended on the retired Python/FastAPI + LiveKit backend. That backend is no longer deployed. Existing APKs are historical artifacts and should not be treated as current product downloads.</p>
-      <div className="download-warning"><b>Try Lite instead</b><p>The browser app is available now. Native Android is in development, and an iOS app is planned.</p></div>
+      <div className="download-warning"><b>Current Android release</b><p>Download Sync In It 0.2.9 for Android 8.0 and newer. The iOS app is in development.</p></div>
       <div className="hero-actions">
-        <button className="button button-primary" onClick={() => navigate('lite')}>Open Lite <Arrow /></button>
-        <a className="button button-secondary" href={MOBILE_DOC} target="_blank" rel="noreferrer">View native app plan <Arrow diagonal /></a>
+        <a className="button button-primary" href={ANDROID_DOWNLOAD}>Download Android <span aria-hidden="true">↓</span></a>
+        <button className="button button-secondary" onClick={() => navigate('lite')}>Open Lite <Arrow /></button>
       </div>
     </section>
   </main>;
