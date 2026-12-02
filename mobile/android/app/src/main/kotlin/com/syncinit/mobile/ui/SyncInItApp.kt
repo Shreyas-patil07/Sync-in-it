@@ -60,6 +60,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -81,11 +82,13 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.syncinit.mobile.R
 import com.syncinit.mobile.network.NativeConnectionState
 import com.syncinit.mobile.protocol.NativeChatMessage
+import java.io.File
 import java.text.DateFormat
 import java.util.Date
 import java.util.Locale
@@ -140,6 +143,45 @@ fun SyncInItApp(viewModel: SyncInItViewModel = viewModel()) {
     var chatOpen by remember { mutableStateOf(false) }
     var introStarted by remember { mutableStateOf(false) }
     var showIntro by remember { mutableStateOf(true) }
+
+    var availableUpdate by remember { mutableStateOf<NativeAppUpdate?>(null) }
+    var downloadedUpdate by remember { mutableStateOf<File?>(null) }
+    var updateDownloading by remember { mutableStateOf(false) }
+    var updateMessage by remember { mutableStateOf<String?>(null) }
+    val updateScope = rememberCoroutineScope()
+    LaunchedEffect(Unit) {
+        availableUpdate = NativeAppUpdater.checkForUpdate()
+    }
+    val handleUpdateAction = {
+        val update = availableUpdate
+        if (update != null) {
+            val apk = downloadedUpdate
+            if (apk == null) {
+                updateDownloading = true
+                updateMessage = "Downloading update…"
+                updateScope.launch {
+                    runCatching { NativeAppUpdater.download(update, context) }
+                        .onSuccess {
+                            downloadedUpdate = it
+                            updateMessage = "Download complete. Ready to install."
+                        }
+                        .onFailure {
+                            updateMessage = "Download failed. Check your connection and try again."
+                        }
+                    updateDownloading = false
+                }
+            } else {
+                when (runCatching { NativeAppUpdater.install(context, apk) }.getOrNull()) {
+                    UpdateInstallResult.PERMISSION_REQUIRED ->
+                        updateMessage = "Allow installs from Sync In It in Android settings, then tap Install update again."
+                    UpdateInstallResult.INSTALLER_OPENED ->
+                        updateMessage = "Complete the installation in Android's installer."
+                    null ->
+                        updateMessage = "Could not open the installer. Try again."
+                }
+            }
+        }
+    }
     LaunchedEffect(Unit) {
         delay(1750)
         introStarted = true
@@ -208,6 +250,44 @@ fun SyncInItApp(viewModel: SyncInItViewModel = viewModel()) {
                 verticalArrangement = Arrangement.spacedBy(18.dp),
             ) {
                 BrandHeader(state.connection)
+
+                availableUpdate?.let { update ->
+                    Panel {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(3.dp),
+                            ) {
+                                Text(
+                                    "UPDATE AVAILABLE",
+                                    color = Color(0xFF91EAF6),
+                                    fontSize = 9.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    letterSpacing = 1.3.sp,
+                                )
+                                Text(
+                                    "Sync In It ${update.versionName}",
+                                    color = Ink,
+                                    fontSize = 15.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                )
+                            }
+                        }
+                        updateMessage?.let {
+                            Text(it, color = Muted, fontSize = 11.sp, lineHeight = 16.sp)
+                        }
+                        BrandButton(
+                            text = when {
+                                updateDownloading -> "Downloading…"
+                                downloadedUpdate != null -> "Install update"
+                                else -> "Download update"
+                            },
+                            onClick = handleUpdateAction,
+                            enabled = !updateDownloading,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+                }
                 Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
                     Text(
                         text = "Listen together.",
