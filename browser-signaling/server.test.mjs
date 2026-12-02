@@ -51,6 +51,28 @@ function connect() {
   });
 }
 
+function connectNative(nativeOrigin) {
+  const url = 'ws://127.0.0.1:' + port + '/signal/native/v1';
+  const socket = nativeOrigin
+    ? new WebSocket(url, { origin: nativeOrigin })
+    : new WebSocket(url);
+  const messages = [];
+  socket.on('message', (raw) => {
+    try { messages.push(JSON.parse(raw.toString())); } catch { /* assertions expose invalid payloads */ }
+  });
+  return new Promise((resolve, reject) => {
+    const timeout = setTimeout(() => reject(new Error('Native WebSocket connection timed out')), 5_000);
+    socket.once('open', () => {
+      clearTimeout(timeout);
+      resolve({ socket, messages });
+    });
+    socket.once('error', (error) => {
+      clearTimeout(timeout);
+      reject(error);
+    });
+  });
+}
+
 async function nextMessage(client, type, predicate = () => true) {
   const existing = client.messages.find((message) => message.type === type && predicate(message));
   if (existing) return existing;
@@ -100,6 +122,42 @@ test('health endpoint identifies the shared-source media transport', async () =>
   assert.equal(payload.status, 'ok');
   assert.equal(payload.transport, 'shared-audio-buffer');
   assert.equal(payload.activeRooms, 0);
+});
+
+test('native endpoint requires protocol v1 negotiation before room commands', async (t) => {
+  const native = await connectNative();
+  t.after(async () => close(native));
+
+  send(native, { type: 'create-room', username: 'Native Host' });
+  const required = await nextMessage(native, 'error', (message) => message.code === 'hello_required');
+  assert.match(required.message, /protocol v1/i);
+
+  send(native, {
+    type: 'hello',
+    requestId: 'hello-1',
+    protocolVersion: 1,
+    platform: 'android',
+    appVersion: '0.1.0',
+  });
+  const hello = await nextMessage(native, 'hello-ack', (message) => message.requestId === 'hello-1');
+  assert.equal(hello.protocolVersion, 1);
+  assert.equal(hello.platform, 'android');
+  assert.ok(hello.peerId);
+  assert.ok(hello.serverTime > 0);
+  assert.ok(hello.capabilities.includes('scheduled-playback'));
+  assert.equal(hello.limits.maxSpeakers, 8);
+  assert.equal(hello.limits.maxTrackBytes, 40 * 1024 * 1024);
+
+  send(native, { type: 'create-room', requestId: 'create-1', username: 'Native Host' });
+  const created = await nextMessage(native, 'room-created', (message) => message.requestId === 'create-1');
+  assert.match(created.snapshot.roomCode, /^[A-Z2-9]{8}$/);
+  assert.equal(typeof created.hostToken, 'string');
+});
+
+test('native endpoint rejects browser-origin connections', async () => {
+  const socket = await connectNative(origin).catch((error) => ({ error }));
+  assert.ok(socket.error || socket.socket.readyState === WebSocket.CLOSED);
+  if (socket.socket) await close(socket);
 });
 
 test('upload, shared readiness and scheduled playback work end-to-end', async (t) => {
