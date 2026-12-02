@@ -1,6 +1,8 @@
 # Sync In It Browser Studio
 
-The Browser Studio is Sync In It's browser-based, multi-device music player. Open it at /browser from the project website. It retains Sync In It's branded UI while using the shared-source, local-playback design from BeatSync. Its browser room protocol is separate from the Android Host/Speaker media flow.
+**Status: Current primary product and active development stream.**
+
+Browser Studio is Sync In It's browser-based, multi-device listening experience, built from the shared-source, local-playback architecture in BeatSync and presented with Sync In It branding. It is the current product surface while native Android and iOS applications are planned as the next development stream.
 
 ## Implemented features
 
@@ -16,7 +18,7 @@ The Browser Studio is Sync In It's browser-based, multi-device music player. Ope
 - Shared metronome settings and local LRC lyric loading with playback-position display.
 - Optional provider-backed music search and queue import when a compatible `PROVIDER_URL` is configured.
 
-The upstream BeatSync implementation is MIT-licensed. Its license and copyright notice are retained in `licenses/BEATSYNC-MIT.txt`. The Browser Studio UI and existing site navigation remain Sync In It-branded.
+The upstream BeatSync implementation is MIT-licensed. Its license and copyright notice are retained in `licenses/BEATSYNC-MIT.txt`.
 
 ## Architecture
 
@@ -24,9 +26,9 @@ The Host browser uploads once to the room service. The service stores the encode
 
 Audio is shared-source, not live Host-to-Speaker RTP. The room service stores the uploaded encoded file. Each browser downloads the same URL, decodes it to an AudioBuffer, and reports `track-ready`. The server waits for all current room members, then broadcasts one future execution timestamp. Each browser maps that timestamp through its NTP-style clock offset and AudioContext output timestamp, then schedules an AudioBufferSourceNode locally. WebSocket carries room state, clock probes, playback commands and chat; HTTP carries uploads and audio downloads.
 
-## Render deployment
+## Production deployment
 
-The Browser Studio room server is deployed on the existing Render web service **Sync-in-it**:
+The primary Render service **Sync-in-it** runs the Node room server:
 
 - Public origin: `https://sync-in-it.onrender.com`
 - WebSocket endpoint: `wss://sync-in-it.onrender.com/signal`
@@ -35,29 +37,33 @@ The Browser Studio room server is deployed on the existing Render web service **
 - Start command: `cd browser-signaling && npm start`.
 - Health check: `/healthz`.
 
+The frontend is deployed on Vercel. The active frontend uses `wss://sync-in-it.onrender.com/signal` by default. Set Vercel's build-time `VITE_SIGNALING_URL` only when intentionally overriding the room-service endpoint.
+
 Required Render environment:
 
 | Variable | Purpose |
 | --- | --- |
 | `NODE_ENV` | Set to `production` so the exact origin allowlist is enforced. |
-| `ALLOWED_ORIGINS` | Comma-separated frontend origins, without paths or trailing slashes. Include `https://syncmp3.vercel.app` and any other production frontend domains. |
-| `PUBLIC_URL` | Set to `https://sync-in-it.onrender.com`; the service uses it to create uploaded-audio URLs. |
+| `ALLOWED_ORIGINS` | Comma-separated frontend origins, without paths or trailing slashes. |
+| `PUBLIC_URL` | Set to `https://sync-in-it.onrender.com`; used to create uploaded-audio URLs. |
 | `PROVIDER_URL` | Optional BeatSync-compatible provider base URL exposing `/api/search?q=...` and `/api/track?id=...`. |
 | `PORT` | Supplied by Render. |
 
-The active frontend uses `wss://sync-in-it.onrender.com/signal` by default. Set Vercel's build-time `VITE_SIGNALING_URL` only when intentionally overriding the room-service endpoint. For local development, run the Node room service on port 8787, then start the frontend with `VITE_SIGNALING_URL=ws://localhost:8787/signal`.
-
-**Deployment boundary:** this Render service is currently configured to run the Node Browser Studio room server. That replaces the previous FastAPI process at this hostname. The previous Android FastAPI routes are not served by this Node process; keep them on a separate service or behind an explicit reverse proxy if the Android cloud backend still needs them.
+**Retired backend:** the previous Python/FastAPI service, Android cloud-session API and LiveKit media ingress are no longer part of this deployment. The primary Render service runs Node.js only; it does not expose the old Android API routes. Do not restore the old LiveKit environment variables or point current clients at the retired API.
 
 ## Validation
 
 From the repository root:
 
-    cd browser-signaling
-    npm test
-    cd ../frontend
-    npm ci
-    npm run build
+```bash
+cd browser-signaling
+npm ci
+npm test
+
+cd ../frontend
+npm ci
+npm run build
+```
 
 The signaling tests cover room creation/join, authenticated upload, HTTP media retrieval, NTP response, per-device readiness, common future play/pause times, seek, chat, queue removal, room teardown and WebSocket-origin checks. They validate the service contract; they do not prove acoustic synchronization.
 
@@ -68,3 +74,7 @@ The signaling tests cover room creation/join, authenticated upload, HTTP media r
 - Each device decodes and plays locally. This avoids Host upload streaming, but browsers, operating systems, DACs and speakers have different output paths. NTP scheduling aligns the target start time; it does not guarantee sample-accurate acoustic synchronization.
 - No microphone-based acoustic calibration or automatic long-duration drift controller is implemented. Measure real skew with simultaneous recordings from at least two physical devices before claiming a specific synchronization tolerance.
 - Direct file delivery works across ordinary HTTPS networks; no TURN server is needed for the audio plane because it no longer uses peer-to-peer WebRTC.
+
+## Next development stream
+
+The next planned major stream is native Android and iOS clients. See [Native Android and iOS Apps](future/Native_Android_iOS_Apps.md). The client stack is proposed; the mobile protocol contract, Host/Speaker role matrix, cross-platform session compatibility and physical acceptance gates must be decided before implementation.
