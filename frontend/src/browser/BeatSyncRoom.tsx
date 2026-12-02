@@ -1048,7 +1048,7 @@ export default function BeatSyncRoom() {
           </section>
 
           <aside className="browser-room-panel browser-room-side">
-            <div className="browser-room-connection"><span>SIGNALING / MEDIA SERVICE</span><b className={role === 'idle' ? 'is-missing' : 'is-configured'}>{role === 'idle' ? 'Disconnected' : 'Connected'}</b><small>{SIGNALING_HTTP}</small></div>
+            <div className="browser-room-connection"><span>SIGNALING / MEDIA SERVICE</span><b className={role === 'idle' ? 'is-missing' : 'is-configured'}>{role === 'idle' ? 'Disconnected' : 'Connected'}</b></div>
             {role !== 'idle' && <div className="bs-side-peers"><strong>CONNECTED DEVICES · {peers.length}</strong>{peers.map((peer) => <div key={peer.peerId}><span>{peer.username}</span><small>{peer.role} · {peer.rttMs ? peer.rttMs.toFixed(1) + ' ms RTT' : 'clock acquiring'}</small></div>)}</div>}
           </aside>
         </div>
