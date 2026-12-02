@@ -22,13 +22,13 @@ The native application direction is documented in [Native Android and iOS Apps](
 
 ## Current architecture
 
-- **Frontend:** React, TypeScript and Vite. Browser Studio is served at `/browser`.
+- **Frontend:** React, TypeScript and Vite. Lite is served at `/browser` (the compatibility route).
 - **Room service:** Node.js in `browser-signaling/`, deployed to Render at `https://sync-in-it.onrender.com`.
 - **WebSocket:** `wss://sync-in-it.onrender.com/signal`.
 - **Audio plane:** the Host uploads the selected audio once; each browser client downloads and decodes the same source locally, then schedules local Web Audio playback using the room clock model.
 - **Deployment:** Vercel serves the frontend; Render runs the Node room service.
 
-The active service does **not** expose the retired FastAPI session API or LiveKit media ingress. No LiveKit credentials are required by the current Lite service.
+The active service does **not** expose the retired FastAPI session API or LiveKit media ingress. No LiveKit credentials are required by Lite.
 
 ## Run and test
 
