@@ -8,13 +8,17 @@ const LITE_DOC = REPO + '/blob/main/docs/Lite.md';
 const MOBILE_DOC = REPO + '/blob/main/docs/future/Native_Android_iOS_Apps.md';
 const DIRECTION_DOC = REPO + '/blob/main/docs/00_Project_Direction.md';
 
-type Page = 'home' | 'browser' | 'legacy' | 'not-found';
+type Page = 'home' | 'lite' | 'legacy' | 'not-found';
 type NavigablePage = Exclude<Page, 'not-found'>;
 
 function resolvePage(): Page {
   const path = window.location.pathname.replace(/\/$/, '') || '/';
   if (path === '/') return 'home';
-  if (path === '/browser') return 'browser';
+  if (path === '/browser') {
+    window.history.replaceState({}, '', '/lite');
+    return 'lite';
+  }
+  if (path === '/lite') return 'lite';
   if (path === '/downloads') return 'legacy';
   return 'not-found';
 }
@@ -27,7 +31,7 @@ function usePage(): [Page, (page: NavigablePage) => void] {
     return () => window.removeEventListener('popstate', onPopState);
   }, []);
   const navigate = (next: NavigablePage) => {
-    const path = next === 'browser' ? '/browser' : next === 'legacy' ? '/downloads' : '/';
+    const path = next === 'lite' ? '/lite' : next === 'legacy' ? '/downloads' : '/';
     if (window.location.pathname !== path) window.history.pushState({}, '', path);
     setPage(next);
     window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -56,7 +60,7 @@ function Header({ page, navigate }: { page: Page; navigate: (page: NavigablePage
     <header className="site-header"><div className="brand-island"><Brand compact /></div></header>
     <nav id="primary-navigation" className="nav-links action-island" aria-label="Primary navigation">
       <a href="/" onClick={(event) => { event.preventDefault(); navigate('home'); }} aria-current={page === 'home' ? 'page' : undefined}>Overview</a>
-      <a className="nav-browser" href="/browser" onClick={(event) => { event.preventDefault(); navigate('browser'); }} aria-current={page === 'browser' ? 'page' : undefined}>Lite</a>
+      <a className="nav-browser" href="/lite" onClick={(event) => { event.preventDefault(); navigate('lite'); }} aria-current={page === 'lite' ? 'page' : undefined}>Lite</a>
       <a className="nav-source" href={MOBILE_DOC} target="_blank" rel="noreferrer">Native apps <span aria-hidden="true">↗</span></a>
       <a className="nav-source" href={REPO} target="_blank" rel="noreferrer">GitHub <span aria-hidden="true">↗</span></a>
     </nav>
@@ -76,7 +80,7 @@ function Hero({ navigate }: { navigate: (page: NavigablePage) => void }) {
         <h1 id="hero-title">Listen together.<br /><span className="hero-gradient">Stay on the same timeline.</span></h1>
         <p className="hero-lede">Sync In It is building a multi-device listening experience. Lite is the current product: one shared audio source, browser-side decoding, room-based playback scheduling and per-device controls.</p>
         <div className="hero-actions">
-          <button className="button button-primary" onClick={() => navigate('browser')}>Open Lite <Arrow /></button>
+          <button className="button button-primary" onClick={() => navigate('lite')}>Open Lite <Arrow /></button>
           <a className="button button-secondary" href={LITE_DOC} target="_blank" rel="noreferrer">Explore how it works <Arrow diagonal /></a>
         </div>
         <div className="hero-status"><span className="status-point" /><span>Lite · Active development</span><span className="status-separator">·</span><span>Native Android + iOS next</span></div>
@@ -126,7 +130,7 @@ function Workstreams({ navigate }: { navigate: (page: NavigablePage) => void }) 
             <h3>Lite</h3>
             <b>Current primary stream</b>
             <p>React + TypeScript frontend, Node.js BeatSync room service, shared audio uploads and browser-side scheduled playback.</p>
-            <a className="inline-link" href="/browser" onClick={(event) => { event.preventDefault(); navigate('browser'); }}>Launch Lite <Arrow /></a>
+            <a className="inline-link" href="/lite" onClick={(event) => { event.preventDefault(); navigate('lite'); }}>Launch Lite <Arrow /></a>
           </div>
         </article>
         <article className="milestone-card" data-reveal>
@@ -175,7 +179,7 @@ function Footer() {
     <div className="shell footer-main">
       <div className="footer-brand"><Brand compact /><p>One source. Many listeners.<br />Lite is the current product.<br />Native Android + iOS are next.</p></div>
       <div className="footer-columns">
-        <div><span>PRODUCT</span><a href="/browser">Lite</a><a href={LITE_DOC} target="_blank" rel="noreferrer">Lite architecture</a><a href={MOBILE_DOC} target="_blank" rel="noreferrer">Native app direction</a></div>
+        <div><span>PRODUCT</span><a href="/lite">Lite</a><a href={LITE_DOC} target="_blank" rel="noreferrer">Lite architecture</a><a href={MOBILE_DOC} target="_blank" rel="noreferrer">Native app direction</a></div>
         <div><span>PROJECT</span><a href={DIRECTION_DOC} target="_blank" rel="noreferrer">Current product direction</a><a href={REPO} target="_blank" rel="noreferrer">GitHub ↗</a></div>
       </div>
     </div>
@@ -195,7 +199,7 @@ function Home({ navigate }: { navigate: (page: NavigablePage) => void }) {
         <h2>Open a room. Bring your devices.</h2>
         <p>Launch Lite to create a room, invite Speakers and explore the shared listening experience.</p>
         <div className="closing-actions">
-          <button className="button button-light" onClick={() => navigate('browser')}>Open Lite <Arrow /></button>
+          <button className="button button-light" onClick={() => navigate('lite')}>Open Lite <Arrow /></button>
           <a className="button button-outline-light" href={MOBILE_DOC} target="_blank" rel="noreferrer">Native app roadmap</a>
         </div>
       </div>
@@ -212,7 +216,7 @@ function LegacyPage({ navigate }: { navigate: (page: NavigablePage) => void }) {
       <p>The previous Android cloud client depended on the retired Python/FastAPI + LiveKit backend. That backend is no longer deployed. Existing APKs are historical artifacts and should not be treated as current product downloads.</p>
       <div className="download-warning"><b>Use the current product</b><p>Lite is the active Sync In It experience. Native Android and iOS applications are planned as the next development stream.</p></div>
       <div className="hero-actions">
-        <button className="button button-primary" onClick={() => navigate('browser')}>Open Lite <Arrow /></button>
+        <button className="button button-primary" onClick={() => navigate('lite')}>Open Lite <Arrow /></button>
         <a className="button button-secondary" href={MOBILE_DOC} target="_blank" rel="noreferrer">View native app plan <Arrow diagonal /></a>
       </div>
     </section>
@@ -234,7 +238,7 @@ export default function App() {
   useEffect(() => {
     const titles: Record<Page, string> = {
       home: 'Sync In It Lite',
-      browser: 'Lite — Sync In It',
+      lite: 'Lite — Sync In It',
       legacy: 'Legacy Android builds — Sync In It',
       'not-found': 'Page not found — Sync In It',
     };
@@ -262,7 +266,7 @@ export default function App() {
   return <div className="app-shell">
     <Header page={page} navigate={navigate} />
     {page === 'home' && <Home navigate={navigate} />}
-    {page === 'browser' && <BrowserRoom />}
+    {page === 'lite' && <BrowserRoom />}
     {page === 'legacy' && <LegacyPage navigate={navigate} />}
     {page === 'not-found' && <NotFound navigate={navigate} />}
     <Footer />
