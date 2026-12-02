@@ -148,6 +148,16 @@ function requireMutation(socket) {
   return result;
 }
 
+function requireHost(socket) {
+  const result = requireRoom(socket);
+  if (!result) return null;
+  if (!isHost(result.client, result.room)) {
+    sendError(socket, 'permission_denied', 'Only the Host can control playback in this room.');
+    return null;
+  }
+  return result;
+}
+
 function takeAttempt(map, key, limit, windowMs) {
   const now = Date.now();
   const recent = (map.get(key) ?? []).filter((timestamp) => now - timestamp < windowMs);
@@ -377,7 +387,17 @@ async function handleHttp(request, response) {
     try { encodedName = decodeURIComponent(encodedName); } catch { /* retain raw header */ }
     const originalName = encodedName.replace(/[\/\\\u0000-\u001f]/g, '-').trim().slice(0, 140) || 'Audio track';
     const track = createTrack(room, body, contentType, originalName);
+    const selectAsInitialTrack = !room.playback?.trackId;
+    if (selectAsInitialTrack) {
+      room.playback = {
+        status: 'paused',
+        trackId: track.id,
+        trackPositionSeconds: 0,
+        serverTimeToExecute: Date.now(),
+      };
+    }
     broadcast(room, { type: 'track-added', track });
+    if (selectAsInitialTrack) broadcast(room, { type: 'track-selected', trackId: track.id });
     json(response, 201, { track }, origin);
     return;
   }
@@ -429,7 +449,17 @@ async function handleHttp(request, response) {
     const contentType = audioResponse.headers.get('content-type')?.split(';')[0] || 'audio/mpeg';
     const name = String(data.trackName ?? ('Track ' + trackId)).slice(0, 140);
     const track = createTrack(room, audio, contentType, name);
+    const selectAsInitialTrack = !room.playback?.trackId;
+    if (selectAsInitialTrack) {
+      room.playback = {
+        status: 'paused',
+        trackId: track.id,
+        trackPositionSeconds: 0,
+        serverTimeToExecute: Date.now(),
+      };
+    }
     broadcast(room, { type: 'track-added', track });
+    if (selectAsInitialTrack) broadcast(room, { type: 'track-selected', trackId: track.id });
     json(response, 201, { track }, origin);
     return;
   }
@@ -649,7 +679,8 @@ function handleMessage(socket, message) {
   }
 
   if (message.type === 'seek-paused') {
-    if (!requireMutation(socket)) return;
+    const context = requireHost(socket);
+    if (!context) return;
     const trackId = String(message.trackId ?? '');
     if (!room.tracks.some((track) => track.id === trackId)) {
       sendError(socket, 'track_not_found', 'The selected track is no longer in this room.', requestId);
@@ -752,14 +783,16 @@ function handleMessage(socket, message) {
   }
 
   if (message.type === 'play-request') {
-    if (!requireMutation(socket)) return;
-    schedulePlay(room, socket, String(message.trackId ?? ''), Number(message.trackPositionSeconds ?? 0), requestId);
+    const context = requireHost(socket);
+    if (!context) return;
+    schedulePlay(context.room, socket, String(message.trackId ?? ''), Number(message.trackPositionSeconds ?? 0), requestId);
     return;
   }
 
   if (message.type === 'pause-request') {
-    if (!requireMutation(socket)) return;
-    schedulePause(room, socket, requestId);
+    const context = requireHost(socket);
+    if (!context) return;
+    schedulePause(context.room, socket, requestId);
     return;
   }
 
@@ -846,7 +879,7 @@ function handleMessage(socket, message) {
   }
 
   if (message.type === 'select-track') {
-    const context = requireRoom(socket);
+    const context = requireHost(socket);
     if (!context) return;
     if (!isHost(context.client, context.room)) {
       sendError(socket, 'permission_denied', 'Only the Host can change the active track.', requestId);
@@ -855,6 +888,10 @@ function handleMessage(socket, message) {
     const trackId = String(message.trackId ?? '');
     if (!context.room.tracks.some((track) => track.id === trackId)) {
       sendError(socket, 'track_not_found', 'That track is not in this queue.', requestId);
+      return;
+    }
+    if (context.room.playback?.trackId === trackId) {
+      send(socket, { type: 'ack', requestId });
       return;
     }
     context.room.playback = {
