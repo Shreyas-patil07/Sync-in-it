@@ -95,39 +95,42 @@ jobs:
           cat > "$NOTES_FILE" <<EOF
           <!-- syncinit-update:{"versionCode":${VERSION_CODE},"versionName":"${VERSION_NAME}","sha256":"${APK_SHA256}"} -->
 
-          ## Sync In It Native Android ${VERSION_NAME}
+          ## Sync In It · v${VERSION_NAME}
 
-          - Stable production release.
-          - Permanently signed APK. Future releases signed with this key can install as in-place updates.
-          - In-app update checks use signed release metadata and verify the APK checksum before installation.
-          - APK checksum verification before installation.
-          - Branded launch screen and launcher icon.
-          - Android's package installer handles the final installation and user approval.
+          Stable production release for Android.
 
-          ### Updating
-          This release uses the repository's permanent Android signing key. It can update compatible earlier installations without uninstalling.
+          ### What's new
+          - Minimal connection indicator beside "Listen together" with no status text.
+          - Newly uploaded queue tracks download and prepare on every connected device without interrupting the current song.
+          - Playback readiness includes the Host; Play stays unavailable until the Host's selected track is prepared locally.
+          - Host-only synchronized playback controls: seek bar, 10-second forward/backward seek, previous track, and next track.
+          - Selecting a different track resets per-device readiness before synchronized playback can begin.
+          - Stop session action in the top-right header and a muted grey-red Leave room action.
+          - Larger centered intro branding that animates into the normal header layout.
 
-          ### Compatibility
+          ### Production details
+          - Permanently signed APK; compatible previous installations can update in place.
+          - In-app update metadata includes the version code, version name, and APK SHA-256.
+          - APK checksum is verified before installation.
           - Minimum Android: 8.0 (API 26).
           - Package: com.syncinit.mobile
-          - APK is signed with the repository's permanent Android release key.
           EOF
 
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" "$APK" --clobber
             if [[ "$IS_PRODUCTION" == "true" ]]; then
-              gh release edit "$TAG" --title "Sync In It Native Android ${VERSION_NAME}" --notes-file "$NOTES_FILE"
+              gh release edit "$TAG" --title "Sync In It" --notes-file "$NOTES_FILE"
             else
-              gh release edit "$TAG" --title "Sync In It Native Android ${VERSION_NAME}" --notes-file "$NOTES_FILE" --prerelease
+              gh release edit "$TAG" --title "Sync In It" --notes-file "$NOTES_FILE" --prerelease
             fi
           else
             if [[ "$IS_PRODUCTION" == "true" ]]; then
               gh release create "$TAG" "$APK" --target "$GITHUB_SHA" \
-                --title "Sync In It Native Android ${VERSION_NAME}" \
+                --title "Sync In It" \
                 --notes-file "$NOTES_FILE"
             else
               gh release create "$TAG" "$APK" --target "$GITHUB_SHA" \
-                --title "Sync In It Native Android ${VERSION_NAME}" \
+                --title "Sync In It" \
                 --notes-file "$NOTES_FILE" \
                 --prerelease
             fi
