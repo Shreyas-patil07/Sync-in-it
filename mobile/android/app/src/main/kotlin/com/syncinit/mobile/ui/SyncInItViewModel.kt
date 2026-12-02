@@ -11,6 +11,7 @@ import android.os.IBinder
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.syncinit.mobile.network.NativeConnectionState
+import com.syncinit.mobile.protocol.NativeChatMessage
 import com.syncinit.mobile.service.NativePlaybackService
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -34,6 +35,7 @@ data class SyncInItUiState(
     val peerId: String? = null,
     val message: String = "Connect to the native signaling service to get started.",
     val tracks: List<NativeTrackUi> = emptyList(),
+    val chatMessages: List<NativeChatMessage> = emptyList(),
     val activeTrackId: String? = null,
     val isUploading: Boolean = false,
     val isPlaying: Boolean = false,
@@ -136,6 +138,9 @@ class SyncInItViewModel(application: Application) : AndroidViewModel(application
     fun pause() {
         playbackService?.pause() ?: setServiceUnavailableMessage()
     }
+
+    fun sendChatMessage(message: String): Boolean =
+        playbackService?.sendChatMessage(message) ?: false
 
     fun leaveRoom() {
         playbackService?.leaveRoom() ?: setServiceUnavailableMessage()

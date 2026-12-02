@@ -15,7 +15,7 @@ import kotlinx.serialization.json.put
 
 const val NATIVE_PROTOCOL_VERSION = 1
 const val NATIVE_PLATFORM = "android"
-val REQUIRED_NATIVE_CAPABILITIES = setOf("rooms", "shared-audio", "scheduled-playback", "ntp-clock")
+val REQUIRED_NATIVE_CAPABILITIES = setOf("rooms", "shared-audio", "scheduled-playback", "ntp-clock", "chat")
 
 data class NativeTrack(
     val id: String,
@@ -23,6 +23,14 @@ data class NativeTrack(
     val url: String,
     val contentType: String,
     val sizeBytes: Long,
+)
+
+data class NativeChatMessage(
+    val id: String,
+    val peerId: String,
+    val username: String,
+    val message: String,
+    val sentAt: Long,
 )
 
 data class NativeServerEvent(
@@ -40,6 +48,8 @@ data class NativeServerEvent(
     val snapshot: JsonObject? = null,
     val track: NativeTrack? = null,
     val tracks: List<NativeTrack> = emptyList(),
+    val chat: NativeChatMessage? = null,
+    val chatMessages: List<NativeChatMessage> = emptyList(),
     val trackId: String? = null,
     val trackPositionSeconds: Double? = null,
     val serverTimeToExecute: Long? = null,
@@ -78,6 +88,12 @@ object NativeProtocol {
     fun leaveRoom(requestId: String) = buildJsonObject {
         put("type", "leave-room")
         put("requestId", requestId)
+    }
+
+    fun chatMessage(message: String, requestId: String) = buildJsonObject {
+        put("type", "chat-message")
+        put("requestId", requestId)
+        put("message", message.trim().take(500))
     }
 
     fun trackReady(trackId: String) = buildJsonObject {
@@ -122,6 +138,9 @@ object NativeProtocol {
         val tracks = (snapshot?.get("tracks") as? JsonArray)
             ?.mapNotNull(::parseTrack)
             .orEmpty()
+        val chatMessages = (snapshot?.get("chat") as? JsonArray)
+            ?.mapNotNull(::parseChatMessage)
+            .orEmpty()
         val trackId = string("trackId")
         val peers = value["peers"] as? JsonArray
         val readyPeers = if (peers != null && trackId != null) {
@@ -148,6 +167,8 @@ object NativeProtocol {
             snapshot = snapshot,
             track = parseTrack(value["track"]),
             tracks = tracks,
+            chat = parseChatMessage(value["chat"]),
+            chatMessages = chatMessages,
             trackId = trackId,
             trackPositionSeconds = double("trackPositionSeconds"),
             serverTimeToExecute = long("serverTimeToExecute"),
@@ -159,6 +180,19 @@ object NativeProtocol {
             raw = value,
         )
     }.getOrNull()
+
+    private fun parseChatMessage(element: JsonElement?): NativeChatMessage? {
+        val value = element as? JsonObject ?: return null
+        return runCatching {
+            NativeChatMessage(
+                id = value["id"]?.jsonPrimitive?.contentOrNull ?: return null,
+                peerId = value["peerId"]?.jsonPrimitive?.contentOrNull ?: "",
+                username = value["username"]?.jsonPrimitive?.contentOrNull ?: "Listener",
+                message = value["message"]?.jsonPrimitive?.contentOrNull ?: return null,
+                sentAt = value["sentAt"]?.jsonPrimitive?.longOrNull ?: 0L,
+            )
+        }.getOrNull()
+    }
 
     private fun parseTrack(element: JsonElement?): NativeTrack? {
         val value = element as? JsonObject ?: return null

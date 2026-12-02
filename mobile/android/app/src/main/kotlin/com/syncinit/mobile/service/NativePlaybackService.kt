@@ -29,6 +29,7 @@ import com.syncinit.mobile.media.MediaTransferClient
 import com.syncinit.mobile.network.NativeConnectionState
 import com.syncinit.mobile.network.NativeSignalingClient
 import com.syncinit.mobile.network.ServerClockEstimator
+import com.syncinit.mobile.protocol.NativeChatMessage
 import com.syncinit.mobile.protocol.NativeServerEvent
 import com.syncinit.mobile.protocol.NativeTrack
 import com.syncinit.mobile.ui.NativeTrackUi
@@ -221,6 +222,19 @@ class NativePlaybackService : Service() {
         }
     }
 
+    fun sendChatMessage(message: String): Boolean {
+        val body = message.trim().take(500)
+        if (body.isBlank() || _uiState.value.activeRoomCode == null) return false
+        return signaling.sendChatMessage(body)
+    }
+
+    private fun appendChatMessage(message: NativeChatMessage) {
+        _uiState.update { state ->
+            if (state.chatMessages.any { it.id == message.id }) state
+            else state.copy(chatMessages = (state.chatMessages + message).takeLast(100))
+        }
+    }
+
     fun leaveRoom() {
         signaling.leaveRoom()
         clearRoomState()
@@ -240,7 +254,8 @@ class NativePlaybackService : Service() {
                         activeRoomCode = event.roomCode,
                         role = "Host",
                         tracks = event.tracks.map { track -> NativeTrackUi(track) },
-                        message = "Room created. Share the code, then choose one audio file.",
+                        chatMessages = event.chatMessages,
+                        message = "Room created. Share the code and add a song.",
                     )
                 }
                 startClockSync()
@@ -252,7 +267,8 @@ class NativePlaybackService : Service() {
                         activeRoomCode = event.roomCode,
                         role = "Speaker",
                         tracks = event.tracks.map { track -> NativeTrackUi(track) },
-                        message = if (event.tracks.isEmpty()) "Joined the room. Waiting for the Host to upload audio." else "Joined the room. Preparing the current audio source…",
+                        chatMessages = event.chatMessages,
+                        message = if (event.tracks.isEmpty()) "Joined room. Waiting for a song." else "Joined room. Preparing the song…",
                     )
                 }
                 startClockSync()
@@ -275,6 +291,7 @@ class NativePlaybackService : Service() {
                     }
                 }
             }
+            "chat-message" -> event.chat?.let(::appendChatMessage)
             "ntp-response" -> handleClockResponse(event)
             "schedule-play" -> schedulePlay(event)
             "schedule-pause" -> schedulePause(event)
@@ -449,6 +466,7 @@ class NativePlaybackService : Service() {
                 activeRoomCode = null,
                 role = null,
                 tracks = emptyList(),
+                chatMessages = emptyList(),
                 activeTrackId = null,
                 isUploading = false,
                 isPlaying = false,

@@ -2,6 +2,8 @@
 package com.syncinit.mobile.ui
 
 import android.Manifest
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
@@ -9,55 +11,128 @@ import android.os.Build
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentWidth
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Surface
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.Typography
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.input.KeyboardCapitalization
-import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.Font
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.syncinit.mobile.R
 import com.syncinit.mobile.network.NativeConnectionState
+import com.syncinit.mobile.protocol.NativeChatMessage
+import java.text.DateFormat
+import java.util.Date
+import java.util.Locale
+
+private val Page = Color(0xFF050610)
+private val PanelColor = Color(0xFF0E1220)
+private val PanelRaised = Color(0xFF141A2C)
+private val Ink = Color(0xFFF4F5FF)
+private val Muted = Color(0xFFAAB2CA)
+private val Quiet = Color(0xFF7E89A8)
+private val Line = Color(0x21D2DCFF)
+private val Cyan = Color(0xFF20DFF2)
+private val BrandGradient = listOf(
+    Color(0xFF20DFF2),
+    Color(0xFF2474FF),
+    Color(0xFF8E39F5),
+    Color(0xFFED35CF),
+    Color(0xFFFF9C24),
+)
+private val BrandBrush = Brush.linearGradient(BrandGradient)
+private val Geist = FontFamily(
+    Font(R.font.geist_regular, FontWeight.Normal),
+    Font(R.font.geist_medium, FontWeight.Medium),
+    Font(R.font.geist_semibold, FontWeight.SemiBold),
+    Font(R.font.geist_bold, FontWeight.Bold),
+)
+private val GeistMono = FontFamily(Font(R.font.geist_mono_regular, FontWeight.Normal))
+
+private val BaseTypography = Typography()
+private val BrandTypography = BaseTypography.copy(
+    displayLarge = BaseTypography.displayLarge.copy(fontFamily = Geist),
+    displayMedium = BaseTypography.displayMedium.copy(fontFamily = Geist),
+    displaySmall = BaseTypography.displaySmall.copy(fontFamily = Geist),
+    headlineLarge = BaseTypography.headlineLarge.copy(fontFamily = Geist),
+    headlineMedium = BaseTypography.headlineMedium.copy(fontFamily = Geist),
+    headlineSmall = BaseTypography.headlineSmall.copy(fontFamily = Geist),
+    titleLarge = BaseTypography.titleLarge.copy(fontFamily = Geist),
+    titleMedium = BaseTypography.titleMedium.copy(fontFamily = Geist),
+    titleSmall = BaseTypography.titleSmall.copy(fontFamily = Geist),
+    bodyLarge = BaseTypography.bodyLarge.copy(fontFamily = Geist),
+    bodyMedium = BaseTypography.bodyMedium.copy(fontFamily = Geist),
+    bodySmall = BaseTypography.bodySmall.copy(fontFamily = Geist),
+    labelLarge = BaseTypography.labelLarge.copy(fontFamily = Geist),
+    labelMedium = BaseTypography.labelMedium.copy(fontFamily = Geist),
+    labelSmall = BaseTypography.labelSmall.copy(fontFamily = Geist),
+)
 
 @Composable
 fun SyncInItApp(viewModel: SyncInItViewModel = viewModel()) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
-    var notificationsAllowed by remember {
-        mutableStateOf(
-            Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
-                context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED,
-        )
-    }
+    var chatOpen by remember { mutableStateOf(false) }
+
     val notificationPermission = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission(),
-    ) { granted ->
-        notificationsAllowed = granted
+    ) {
         viewModel.connect()
     }
     val connectWithBackgroundAccess = {
@@ -70,10 +145,11 @@ fun SyncInItApp(viewModel: SyncInItViewModel = viewModel()) {
         }
     }
     val openBackgroundSettings = {
-        val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
-            data = Uri.parse("package:${context.packageName}")
-        }
-        context.startActivity(intent)
+        context.startActivity(
+            Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                data = Uri.parse("package:${context.packageName}")
+            },
+        )
     }
     val audioPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
@@ -86,213 +162,562 @@ fun SyncInItApp(viewModel: SyncInItViewModel = viewModel()) {
 
     MaterialTheme(
         colorScheme = darkColorScheme(
-            primary = Color(0xFF65DDED),
-            onPrimary = Color(0xFF07131B),
-            background = Color(0xFF070A13),
-            surface = Color(0xFF121A2A),
-            onSurface = Color(0xFFEAF0FF),
-            onBackground = Color(0xFFEAF0FF),
-            secondary = Color(0xFFB9A4FF),
+            primary = Cyan,
+            onPrimary = Page,
+            background = Page,
+            surface = PanelColor,
+            surfaceVariant = PanelRaised,
+            onSurface = Ink,
+            onSurfaceVariant = Muted,
+            onBackground = Ink,
+            secondary = Color(0xFFB69BF7),
+            outline = Line,
         ),
+        typography = BrandTypography,
     ) {
-        Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+        Box(Modifier.fillMaxSize().background(Page)) {
             Column(
-                modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 22.dp, vertical = 28.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp),
+                modifier = Modifier
+                    .fillMaxSize()
+                    .verticalScroll(rememberScrollState())
+                    .imePadding()
+                    .padding(horizontal = 22.dp, vertical = 24.dp),
+                verticalArrangement = Arrangement.spacedBy(18.dp),
             ) {
-                Text("Sync In It", style = MaterialTheme.typography.headlineLarge)
-                Text("Native Android · Protocol v1", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.secondary)
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                ) {
-                    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text("CONNECTION", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
-                        Text(connectionLabel(state.connection), style = MaterialTheme.typography.titleMedium)
-                        state.peerId?.let { Text("Peer: $it", style = MaterialTheme.typography.bodySmall) }
-                        Text(state.message, style = MaterialTheme.typography.bodyMedium)
-                    }
-                }
-
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                ) {
-                    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("BACKGROUND PLAYBACK", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
-                        Text(
-                            "An active room runs in an Android media foreground service with an ongoing notification. Keep notifications enabled so Android can show the session while Sync In It is in the background.",
-                            style = MaterialTheme.typography.bodySmall,
-                        )
-                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !notificationsAllowed) {
-                            Text(
-                                "Notification access is off. Background playback can still start, but Android may hide its session notification. Enable notifications in App settings.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.secondary,
-                            )
-                        }
-                        Text(
-                            "For stronger reliability, set this app's battery usage to Unrestricted. On Xiaomi/Redmi devices, also enable Autostart and choose No restrictions in Battery saver, if available.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        OutlinedButton(onClick = openBackgroundSettings, modifier = Modifier.fillMaxWidth()) {
-                            Text("Open background and battery settings")
-                        }
-                    }
-                }
-
-                if (state.connection != NativeConnectionState.IN_ROOM) {
-                    OutlinedTextField(
-                        value = state.username,
-                        onValueChange = viewModel::onUsernameChanged,
-                        label = { Text("Your name") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth(),
-                        enabled = state.connection != NativeConnectionState.CONNECTING &&
-                            state.connection != NativeConnectionState.NEGOTIATING,
+                BrandHeader(state.connection)
+                Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                    Text(
+                        text = "Listen together.",
+                        color = Ink,
+                        fontSize = 30.sp,
+                        lineHeight = 36.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = (-1.4).sp,
+                    )
+                    Text(
+                        text = "One room. One shared timeline.",
+                        color = Muted,
+                        fontSize = 14.sp,
                     )
                 }
 
-                when (state.connection) {
-                    NativeConnectionState.DISCONNECTED, NativeConnectionState.FAILED -> {
-                        Button(onClick = connectWithBackgroundAccess, modifier = Modifier.fillMaxWidth()) {
-                            Text(if (state.connection == NativeConnectionState.FAILED) "Retry connection" else "Connect")
-                        }
-                    }
-                    NativeConnectionState.CONNECTING, NativeConnectionState.NEGOTIATING -> {
-                        Button(onClick = {}, enabled = false, modifier = Modifier.fillMaxWidth()) {
-                            Text(if (state.connection == NativeConnectionState.CONNECTING) "Connecting…" else "Negotiating protocol…")
-                        }
-                    }
-                    NativeConnectionState.READY -> {
-                        Button(onClick = viewModel::createRoom, modifier = Modifier.fillMaxWidth()) {
-                            Text("Create room as Host")
-                        }
-                        OutlinedTextField(
-                            value = state.roomCodeInput,
-                            onValueChange = viewModel::onRoomCodeChanged,
-                            label = { Text("8-character room code") },
-                            singleLine = true,
-                            modifier = Modifier.fillMaxWidth(),
-                            keyboardOptions = KeyboardOptions(
-                                capitalization = KeyboardCapitalization.Characters,
-                                keyboardType = KeyboardType.Ascii,
-                            ),
-                        )
-                        OutlinedButton(
-                            onClick = viewModel::joinRoom,
-                            enabled = state.roomCodeInput.length == 8,
-                            modifier = Modifier.fillMaxWidth(),
-                        ) { Text("Join as Speaker") }
-                    }
-                    NativeConnectionState.IN_ROOM -> {
-                        Card(
-                            modifier = Modifier.fillMaxWidth(),
-                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                        ) {
-                            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Text("${state.role ?: "Member"} room", style = MaterialTheme.typography.titleMedium)
-                                Text(state.activeRoomCode ?: "Waiting for room details…", style = MaterialTheme.typography.headlineMedium)
-                                Text(
-                                    state.clockRttMs?.let { "Clock link · ${"%.1f".format(it)} ms RTT" } ?: "Clock link · acquiring…",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.secondary,
-                                )
+                if (state.connection == NativeConnectionState.IN_ROOM) {
+                    RoomContent(
+                        state = state,
+                        onUpload = { audioPicker.launch(arrayOf("audio/*")) },
+                        onPlay = viewModel::play,
+                        onPause = viewModel::pause,
+                        onChat = { chatOpen = true },
+                        onLeave = viewModel::leaveRoom,
+                        onCopyRoomCode = {
+                            state.activeRoomCode?.let { code ->
+                                val clipboard = context.getSystemService(ClipboardManager::class.java)
+                                clipboard.setPrimaryClip(ClipData.newPlainText("Sync In It room code", code))
                             }
-                        }
-
-                        if (state.role == "Host") {
-                            Button(
-                                onClick = { audioPicker.launch(arrayOf("audio/*")) },
-                                enabled = !state.isUploading,
-                                modifier = Modifier.fillMaxWidth(),
-                            ) {
-                                Text(if (state.isUploading) "Uploading audio…" else "Choose song and upload")
-                            }
-                            Text(
-                                "Select one audio file up to 40 MiB. It is uploaded once; each Speaker downloads and decodes it locally.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-
-                        if (state.tracks.isNotEmpty()) {
-                            Text("ROOM AUDIO", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
-                            state.tracks.forEach { item ->
-                                Card(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                                ) {
-                                    Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                                        Text(item.track.name, style = MaterialTheme.typography.titleSmall)
-                                        Text(item.status, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary)
-                                        if (item.totalPeers > 0) {
-                                            Text(
-                                                "Ready on ${item.readyPeers}/${item.totalPeers} devices",
-                                                style = MaterialTheme.typography.bodySmall,
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-                        } else if (state.role == "Speaker") {
-                            Text("Waiting for the Host to upload a song.", style = MaterialTheme.typography.bodyMedium)
-                        }
-
-                        Card(
-                            modifier = Modifier.fillMaxWidth(),
-                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                        ) {
-                            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Text("PLAYER", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
-                                Text(state.playbackMessage, style = MaterialTheme.typography.titleSmall)
-                                if (state.role == "Host") {
-                                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
-                                        Button(
-                                            onClick = viewModel::play,
-                                            enabled = state.activeTrackId != null &&
-                                                state.tracks.any { it.track.id == state.activeTrackId && it.localReady } &&
-                                                state.clockOffsetMs != null,
-                                            modifier = Modifier.weight(1f),
-                                        ) { Text("Play in sync") }
-                                        OutlinedButton(
-                                            onClick = viewModel::pause,
-                                            enabled = state.isPlaying,
-                                            modifier = Modifier.weight(1f),
-                                        ) { Text("Pause") }
-                                    }
-                                } else {
-                                    Text("Speaker playback is controlled by the Host.", style = MaterialTheme.typography.bodySmall)
-                                }
-                            }
-                        }
-
-                        Button(onClick = viewModel::leaveRoom, modifier = Modifier.fillMaxWidth()) {
-                            Text("Leave room")
-                        }
-                    }
+                        },
+                    )
+                } else {
+                    EntryContent(
+                        state = state,
+                        onNameChange = viewModel::onUsernameChanged,
+                        onRoomCodeChange = viewModel::onRoomCodeChanged,
+                        onConnect = connectWithBackgroundAccess,
+                        onCreateRoom = viewModel::createRoom,
+                        onJoinRoom = viewModel::joinRoom,
+                        onOpenSettings = openBackgroundSettings,
+                    )
                 }
 
-                if (state.connection != NativeConnectionState.IN_ROOM &&
-                    state.connection != NativeConnectionState.DISCONNECTED &&
-                    state.connection != NativeConnectionState.FAILED
+                if (state.connection == NativeConnectionState.IN_ROOM &&
+                    state.message.isNotBlank() &&
+                    state.message !in setOf(
+                        "Clock synchronized. Audio can be scheduled when every device is ready.",
+                        "Synchronized play command executed.",
+                        "Synchronized pause command executed.",
+                    )
                 ) {
-                    Spacer(modifier = Modifier.height(2.dp))
-                    Row(horizontalArrangement = Arrangement.End, modifier = Modifier.fillMaxWidth()) {
-                        OutlinedButton(onClick = viewModel::disconnect) { Text("Disconnect") }
+                    Text(
+                        text = state.message,
+                        color = Quiet,
+                        fontSize = 11.sp,
+                        lineHeight = 16.sp,
+                    )
+                }
+            }
+
+            if (chatOpen && state.connection == NativeConnectionState.IN_ROOM) {
+                RoomChatSheet(
+                    messages = state.chatMessages,
+                    currentPeerId = state.peerId,
+                    onDismiss = { chatOpen = false },
+                    onSend = viewModel::sendChatMessage,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun BrandHeader(connection: NativeConnectionState) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        androidx.compose.foundation.Image(
+            painter = painterResource(R.drawable.sync_in_it_logo),
+            contentDescription = "Sync In It",
+            modifier = Modifier.size(34.dp),
+            contentScale = ContentScale.Fit,
+        )
+        Text(
+            text = buildAnnotatedString {
+                append("sync")
+                pushStyle(SpanStyle(brush = BrandBrush))
+                append("in")
+                pop()
+                append("it")
+            },
+            color = Ink,
+            fontFamily = Geist,
+            fontSize = 19.sp,
+            fontWeight = FontWeight.Bold,
+            letterSpacing = (-1.2).sp,
+        )
+        Spacer(Modifier.weight(1f))
+        ConnectionPill(connection)
+    }
+}
+
+@Composable
+private fun ConnectionPill(connection: NativeConnectionState) {
+    val connected = connection == NativeConnectionState.READY || connection == NativeConnectionState.IN_ROOM
+    val connecting = connection == NativeConnectionState.CONNECTING || connection == NativeConnectionState.NEGOTIATING
+    val label = when {
+        connection == NativeConnectionState.IN_ROOM -> "In room"
+        connected -> "Online"
+        connecting -> "Connecting"
+        else -> "Offline"
+    }
+    val dot = when {
+        connected -> Color(0xFF67E7C7)
+        connecting -> Color(0xFFFFC36F)
+        else -> Quiet
+    }
+    Row(
+        modifier = Modifier
+            .clip(CircleShape)
+            .background(Color.White.copy(alpha = .045f))
+            .border(1.dp, Line, CircleShape)
+            .padding(horizontal = 11.dp, vertical = 7.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(7.dp),
+    ) {
+        Box(Modifier.size(6.dp).clip(CircleShape).background(dot))
+        Text(label, color = Muted, fontSize = 11.sp, fontWeight = FontWeight.Medium)
+    }
+}
+
+@Composable
+private fun EntryContent(
+    state: SyncInItUiState,
+    onNameChange: (String) -> Unit,
+    onRoomCodeChange: (String) -> Unit,
+    onConnect: () -> Unit,
+    onCreateRoom: () -> Unit,
+    onJoinRoom: () -> Unit,
+    onOpenSettings: () -> Unit,
+) {
+    when (state.connection) {
+        NativeConnectionState.DISCONNECTED, NativeConnectionState.FAILED -> {
+            Column(verticalArrangement = Arrangement.spacedBy(13.dp)) {
+                if (state.connection == NativeConnectionState.FAILED && state.message.isNotBlank()) {
+                    Text(state.message, color = Color(0xFFFFB5B8), fontSize = 12.sp, lineHeight = 18.sp)
+                }
+                BrandButton(
+                    text = if (state.connection == NativeConnectionState.FAILED) "Try again" else "Connect",
+                    onClick = onConnect,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                TextButton(
+                    onClick = onOpenSettings,
+                    modifier = Modifier.align(Alignment.CenterHorizontally),
+                ) {
+                    Text("Background playback settings", color = Quiet, fontSize = 12.sp)
+                }
+            }
+        }
+        NativeConnectionState.CONNECTING, NativeConnectionState.NEGOTIATING -> {
+            Panel {
+                Text("Connecting to Sync In It…", color = Ink, fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
+                Text("This usually takes a moment.", color = Muted, fontSize = 12.sp)
+            }
+        }
+        NativeConnectionState.READY -> {
+            Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                Panel {
+                    Text("YOUR NAME", color = Quiet, fontSize = 9.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.4.sp)
+                    OutlinedTextField(
+                        value = state.username,
+                        onValueChange = onNameChange,
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true,
+                        placeholder = { Text("Listener", color = Quiet) },
+                        colors = appFieldColors(),
+                        shape = RoundedCornerShape(13.dp),
+                    )
+                    BrandButton(
+                        text = "Create a room",
+                        onClick = onCreateRoom,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.weight(1f).height(1.dp).background(Line))
+                    Text("  OR JOIN  ", color = Quiet, fontSize = 9.sp, letterSpacing = 1.4.sp)
+                    Box(Modifier.weight(1f).height(1.dp).background(Line))
+                }
+                Panel {
+                    Text("ROOM CODE", color = Quiet, fontSize = 9.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.4.sp)
+                    OutlinedTextField(
+                        value = state.roomCodeInput,
+                        onValueChange = onRoomCodeChange,
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true,
+                        placeholder = { Text("Enter 8-character code", color = Quiet) },
+                        colors = appFieldColors(),
+                        shape = RoundedCornerShape(13.dp),
+                        keyboardOptions = KeyboardOptions(
+                            capitalization = KeyboardCapitalization.Characters,
+                            keyboardType = KeyboardType.Ascii,
+                        ),
+                    )
+                    SoftButton(
+                        text = "Join room",
+                        enabled = state.roomCodeInput.length == 8,
+                        onClick = onJoinRoom,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            }
+        }
+        NativeConnectionState.IN_ROOM -> Unit
+    }
+}
+
+@Composable
+private fun RoomContent(
+    state: SyncInItUiState,
+    onUpload: () -> Unit,
+    onPlay: () -> Unit,
+    onPause: () -> Unit,
+    onChat: () -> Unit,
+    onLeave: () -> Unit,
+    onCopyRoomCode: () -> Unit,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        Panel {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                    Text(
+                        text = if (state.role == "Host") "HOST ROOM" else "LISTENING ROOM",
+                        color = Quiet,
+                        fontSize = 9.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        letterSpacing = 1.4.sp,
+                    )
+                    Text(
+                        text = state.activeRoomCode ?: "—",
+                        color = Ink,
+                        fontFamily = GeistMono,
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 27.sp,
+                        letterSpacing = 2.sp,
+                    )
+                }
+                SoftButton(text = "Copy", onClick = onCopyRoomCode)
+            }
+        }
+
+        if (state.role == "Host") {
+            BrandButton(
+                text = if (state.isUploading) "Adding song…" else "＋  Add a song",
+                onClick = onUpload,
+                enabled = !state.isUploading,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+
+        if (state.tracks.isNotEmpty()) {
+            val active = state.tracks.firstOrNull { it.track.id == state.activeTrackId } ?: state.tracks.last()
+            Panel {
+                Text("NOW PLAYING", color = Quiet, fontSize = 9.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.4.sp)
+                Text(
+                    active.track.name,
+                    color = Ink,
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                val readyLabel = when {
+                    active.localReady && active.totalPeers > 0 -> "Ready on ${active.readyPeers}/${active.totalPeers} devices"
+                    active.localReady -> "Ready on this device"
+                    else -> active.status
+                }
+                Text(readyLabel, color = Muted, fontSize = 11.sp)
+            }
+        } else {
+            Panel {
+                Text(
+                    if (state.role == "Host") "Add a song to start listening." else "Waiting for the Host to add a song.",
+                    color = Muted,
+                    fontSize = 13.sp,
+                    lineHeight = 19.sp,
+                )
+            }
+        }
+
+        Panel {
+            if (state.role == "Host") {
+                BrandButton(
+                    text = if (state.isPlaying) "Pause together" else "Play together",
+                    onClick = if (state.isPlaying) onPause else onPlay,
+                    enabled = if (state.isPlaying) true else state.activeTrackId != null &&
+                        state.tracks.any { it.track.id == state.activeTrackId && it.localReady } &&
+                        state.clockOffsetMs != null,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            } else {
+                Text(
+                    text = if (state.isPlaying) "Playing together" else "Waiting for the Host to start",
+                    color = Ink,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                Text(
+                    text = if (state.isPlaying) "Your device is part of this session." else "Playback starts when the Host is ready.",
+                    color = Muted,
+                    fontSize = 11.sp,
+                )
+            }
+        }
+
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            SoftButton(
+                text = if (state.chatMessages.isEmpty()) "Room chat" else "Room chat · ${state.chatMessages.size.coerceAtMost(99)}",
+                onClick = onChat,
+                modifier = Modifier.weight(1f),
+            )
+            SoftButton(
+                text = "Leave room",
+                onClick = onLeave,
+                modifier = Modifier.weight(1f),
+            )
+        }
+    }
+}
+
+@Composable
+private fun Panel(content: @Composable ColumnScope.() -> Unit) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(20.dp),
+        colors = CardDefaults.cardColors(containerColor = PanelColor),
+        border = BorderStroke(1.dp, Line),
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(17.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+            content = content,
+        )
+    }
+}
+
+@Composable
+private fun BrandButton(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+) {
+    Box(
+        modifier = modifier
+            .clip(RoundedCornerShape(15.dp))
+            .background(if (enabled) BrandBrush else Brush.linearGradient(listOf(PanelRaised, PanelRaised)))
+            .clickable(enabled = enabled, onClick = onClick)
+            .padding(horizontal = 18.dp, vertical = 15.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text,
+            color = if (enabled) Color(0xFF080817) else Quiet,
+            fontWeight = FontWeight.Bold,
+            fontSize = 14.sp,
+        )
+    }
+}
+
+@Composable
+private fun SoftButton(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+) {
+    Box(
+        modifier = modifier
+            .clip(RoundedCornerShape(14.dp))
+            .background(Color.White.copy(alpha = .025f))
+            .border(1.dp, Line, RoundedCornerShape(14.dp))
+            .clickable(enabled = enabled, onClick = onClick)
+            .padding(horizontal = 15.dp, vertical = 13.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text,
+            color = if (enabled) Ink else Quiet,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.SemiBold,
+        )
+    }
+}
+
+@Composable
+private fun appFieldColors() = OutlinedTextFieldDefaults.colors(
+    focusedTextColor = Ink,
+    unfocusedTextColor = Ink,
+    cursorColor = Cyan,
+    focusedBorderColor = Cyan.copy(alpha = .7f),
+    unfocusedBorderColor = Line,
+    focusedContainerColor = Color.White.copy(alpha = .025f),
+    unfocusedContainerColor = Color.White.copy(alpha = .025f),
+)
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun RoomChatSheet(
+    messages: List<NativeChatMessage>,
+    currentPeerId: String?,
+    onDismiss: () -> Unit,
+    onSend: (String) -> Boolean,
+) {
+    var draft by remember { mutableStateOf("") }
+    val listState = rememberLazyListState()
+
+    LaunchedEffect(messages.size) {
+        if (messages.isNotEmpty()) listState.animateScrollToItem(messages.lastIndex)
+    }
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        containerColor = PanelColor,
+        contentColor = Ink,
+        tonalElevation = 0.dp,
+        dragHandle = {
+            Box(
+                Modifier.padding(top = 8.dp, bottom = 5.dp).size(width = 38.dp, height = 4.dp)
+                    .clip(CircleShape).background(Color.White.copy(alpha = .22f)),
+            )
+        },
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth().imePadding().padding(horizontal = 18.dp).padding(bottom = 18.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text("Room chat", fontSize = 19.sp, fontWeight = FontWeight.Bold, color = Ink)
+                    Text("Messages for everyone in this room", fontSize = 11.sp, color = Quiet)
+                }
+                TextButton(onClick = onDismiss) {
+                    Text("Close", color = Muted)
+                }
+            }
+
+            if (messages.isEmpty()) {
+                Box(
+                    modifier = Modifier.fillMaxWidth().height(190.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                        Text("No messages yet", color = Ink, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                        Text("Start the conversation.", color = Quiet, fontSize = 11.sp)
                     }
+                }
+            } else {
+                LazyColumn(
+                    state = listState,
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 160.dp, max = 360.dp),
+                    verticalArrangement = Arrangement.spacedBy(9.dp),
+                ) {
+                    items(messages, key = { it.id }) { item ->
+                        ChatMessageRow(item, mine = item.peerId.isNotBlank() && item.peerId == currentPeerId)
+                    }
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.Bottom,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                OutlinedTextField(
+                    value = draft,
+                    onValueChange = { draft = it.take(500) },
+                    modifier = Modifier.weight(1f),
+                    placeholder = { Text("Write a message…", color = Quiet) },
+                    colors = appFieldColors(),
+                    shape = RoundedCornerShape(14.dp),
+                    maxLines = 3,
+                )
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(13.dp))
+                        .background(if (draft.isNotBlank()) BrandBrush else PanelRaised)
+                        .clickable(enabled = draft.isNotBlank()) {
+                            if (onSend(draft)) draft = ""
+                        }
+                        .padding(horizontal = 16.dp, vertical = 15.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text("Send", color = if (draft.isNotBlank()) Color(0xFF080817) else Quiet, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                 }
             }
         }
     }
 }
 
-private fun connectionLabel(state: NativeConnectionState): String = when (state) {
-    NativeConnectionState.DISCONNECTED -> "Disconnected"
-    NativeConnectionState.CONNECTING -> "Connecting"
-    NativeConnectionState.NEGOTIATING -> "Negotiating protocol v1"
-    NativeConnectionState.READY -> "Connected · Ready"
-    NativeConnectionState.IN_ROOM -> "Connected · In room"
-    NativeConnectionState.FAILED -> "Connection failed"
+@Composable
+private fun ChatMessageRow(item: NativeChatMessage, mine: Boolean) {
+    val alignment = if (mine) Alignment.End else Alignment.Start
+    val bubbleColor = if (mine) Color(0xFF202A47) else PanelRaised
+    val shape = if (mine) RoundedCornerShape(15.dp, 5.dp, 15.dp, 15.dp) else RoundedCornerShape(5.dp, 15.dp, 15.dp, 15.dp)
+
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalAlignment = alignment,
+        verticalArrangement = Arrangement.spacedBy(3.dp),
+    ) {
+        if (!mine) {
+            Text(item.username, color = Color(0xFF91EAF6), fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
+        }
+        Column(
+            modifier = Modifier
+                .wrapContentWidth()
+                .widthIn(max = 280.dp)
+                .clip(shape)
+                .background(bubbleColor)
+                .padding(horizontal = 12.dp, vertical = 9.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Text(item.message, color = Ink, fontSize = 13.sp, lineHeight = 18.sp)
+            Text(
+                DateFormat.getTimeInstance(DateFormat.SHORT, Locale.getDefault()).format(Date(item.sentAt)),
+                color = Quiet,
+                fontSize = 9.sp,
+                modifier = Modifier.align(Alignment.End),
+            )
+        }
+    }
 }

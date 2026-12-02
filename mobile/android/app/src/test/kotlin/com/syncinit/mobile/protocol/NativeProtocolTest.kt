@@ -42,6 +42,30 @@ class NativeProtocolTest {
     }
 
     @Test
+    fun chatMessagesUseNativeRoomWireContract() {
+        val outbound = NativeProtocol.chatMessage("  Hello room  ", "chat-id")
+        assertEquals("chat-message", outbound["type"]?.jsonPrimitive?.content)
+        assertEquals("Hello room", outbound["message"]?.jsonPrimitive?.content)
+
+        val incoming = NativeProtocol.parseServerEvent(
+            """{"type":"chat-message","chat":{"id":"message-1","peerId":"peer-2","username":"Listener","message":"Hello room","sentAt":1796220001000}}""",
+        )
+        assertEquals("message-1", incoming?.chat?.id)
+        assertEquals("peer-2", incoming?.chat?.peerId)
+        assertEquals("Hello room", incoming?.chat?.message)
+        assertEquals(1796220001000L, incoming?.chat?.sentAt)
+    }
+
+    @Test
+    fun roomSnapshotRestoresRecentChatMessages() {
+        val event = NativeProtocol.parseServerEvent(
+            """{"type":"room-joined","snapshot":{"roomCode":"ABCD2345","chat":[{"id":"message-1","peerId":"peer-2","username":"Mira","message":"Hi","sentAt":1796220001000}]}}""",
+        )
+        assertEquals(1, event?.chatMessages?.size)
+        assertEquals("Mira", event?.chatMessages?.firstOrNull()?.username)
+    }
+
+    @Test
     fun parsesHandshakeCapabilities() {
         val event = NativeProtocol.parseServerEvent(
             """{"type":"hello-ack","requestId":"hello-id","protocolVersion":1,"platform":"android","peerId":"peer-1","serverTime":1796220000000,"capabilities":["rooms","shared-audio","scheduled-playback","ntp-clock"]}""",
