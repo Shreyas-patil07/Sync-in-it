@@ -48,6 +48,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.darkColorScheme
@@ -73,6 +74,8 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.Font
@@ -253,7 +256,7 @@ fun SyncInItApp(viewModel: SyncInItViewModel = viewModel()) {
                     .padding(horizontal = 22.dp, vertical = 24.dp),
                 verticalArrangement = Arrangement.spacedBy(18.dp),
             ) {
-                BrandHeader(state.connection)
+                BrandHeader(state.connection, viewModel::disconnect)
 
                 availableUpdate?.let { update ->
                     Panel {
@@ -293,14 +296,18 @@ fun SyncInItApp(viewModel: SyncInItViewModel = viewModel()) {
                     }
                 }
                 Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                    Text(
-                        text = "Listen together.",
-                        color = Ink,
-                        fontSize = 30.sp,
-                        lineHeight = 36.sp,
-                        fontWeight = FontWeight.Bold,
-                        letterSpacing = (-1.4).sp,
-                    )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            text = "Listen together.",
+                            color = Ink,
+                            fontSize = 30.sp,
+                            lineHeight = 36.sp,
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = (-1.4).sp,
+                        )
+                        Spacer(Modifier.width(9.dp))
+                        ConnectionIndicator(state.connection)
+                    }
                     Text(
                         text = "One room. One shared timeline.",
                         color = Muted,
@@ -315,6 +322,9 @@ fun SyncInItApp(viewModel: SyncInItViewModel = viewModel()) {
                         onSelectTrack = viewModel::selectTrack,
                         onPlay = viewModel::play,
                         onPause = viewModel::pause,
+                        onSeekBy = viewModel::seekBy,
+                        onSeekTo = viewModel::seekTo,
+                        onSkipTrack = viewModel::skipTrack,
                         onChat = { chatOpen = true },
                         onLeave = viewModel::leaveRoom,
                         onCopyRoomCode = {
@@ -416,7 +426,7 @@ fun SyncInItApp(viewModel: SyncInItViewModel = viewModel()) {
 }
 
 @Composable
-private fun BrandHeader(connection: NativeConnectionState) {
+private fun BrandHeader(connection: NativeConnectionState, onStopSession: () -> Unit) {
     Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
@@ -443,36 +453,58 @@ private fun BrandHeader(connection: NativeConnectionState) {
             letterSpacing = (-1.2).sp,
         )
         Spacer(Modifier.weight(1f))
-        ConnectionPill(connection)
+        StopSessionButton(
+            enabled = connection != NativeConnectionState.DISCONNECTED &&
+                connection != NativeConnectionState.FAILED,
+            onClick = onStopSession,
+        )
     }
 }
 
 @Composable
-private fun ConnectionPill(connection: NativeConnectionState) {
-    val connected = connection == NativeConnectionState.READY || connection == NativeConnectionState.IN_ROOM
-    val connecting = connection == NativeConnectionState.CONNECTING || connection == NativeConnectionState.NEGOTIATING
-    val label = when {
-        connection == NativeConnectionState.IN_ROOM -> "In room"
-        connected -> "Online"
-        connecting -> "Connecting"
-        else -> "Offline"
+private fun ConnectionIndicator(connection: NativeConnectionState) {
+    val (color, description) = when (connection) {
+        NativeConnectionState.IN_ROOM -> Color(0xFF67E7C7) to "In room"
+        NativeConnectionState.READY -> Color(0xFF8BE6A7) to "Online"
+        NativeConnectionState.CONNECTING,
+        NativeConnectionState.NEGOTIATING -> Color(0xFFFFC36F) to "Connecting"
+        NativeConnectionState.DISCONNECTED,
+        NativeConnectionState.FAILED -> Color(0xFF657080) to "Disconnected"
     }
-    val dot = when {
-        connected -> Color(0xFF67E7C7)
-        connecting -> Color(0xFFFFC36F)
-        else -> Quiet
-    }
-    Row(
+    Box(
         modifier = Modifier
+            .size(15.dp)
             .clip(CircleShape)
-            .background(Color.White.copy(alpha = .045f))
-            .border(1.dp, Line, CircleShape)
-            .padding(horizontal = 11.dp, vertical = 7.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(7.dp),
+            .background(color.copy(alpha = 0.16f))
+            .semantics { contentDescription = description },
+        contentAlignment = Alignment.Center,
     ) {
-        Box(Modifier.size(6.dp).clip(CircleShape).background(dot))
-        Text(label, color = Muted, fontSize = 11.sp, fontWeight = FontWeight.Medium)
+        Box(
+            Modifier
+                .size(7.dp)
+                .clip(CircleShape)
+                .background(color),
+        )
+    }
+}
+
+@Composable
+private fun StopSessionButton(enabled: Boolean, onClick: () -> Unit) {
+    Box(
+        modifier = Modifier
+            .clip(RoundedCornerShape(10.dp))
+            .background(if (enabled) Color(0xFF251B21) else Color.White.copy(alpha = 0.025f))
+            .border(1.dp, if (enabled) Color(0xFF563642) else Line, RoundedCornerShape(10.dp))
+            .clickable(enabled = enabled, onClick = onClick)
+            .padding(horizontal = 10.dp, vertical = 8.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            "Stop session",
+            color = if (enabled) Color(0xFFE5A0AC) else Quiet,
+            fontSize = 10.sp,
+            fontWeight = FontWeight.SemiBold,
+        )
     }
 }
 
@@ -570,6 +602,9 @@ private fun RoomContent(
     onSelectTrack: (String) -> Unit,
     onPlay: () -> Unit,
     onPause: () -> Unit,
+    onSeekBy: (Long) -> Unit,
+    onSeekTo: (Long) -> Unit,
+    onSkipTrack: (Int) -> Unit,
     onChat: () -> Unit,
     onLeave: () -> Unit,
     onCopyRoomCode: () -> Unit,
@@ -625,6 +660,75 @@ private fun RoomContent(
                     else -> active.status
                 }
                 Text(readyLabel, color = Muted, fontSize = 11.sp)
+
+                val isHost = state.role == "Host"
+                val durationMs = state.playbackDurationMs.coerceAtLeast(1L)
+                var draggingSeek by remember(state.activeTrackId) { mutableStateOf(false) }
+                var seekValueMs by remember(state.activeTrackId) {
+                    mutableStateOf(state.playbackPositionMs.toFloat())
+                }
+                if (state.playbackDurationMs > 0L) {
+                    Slider(
+                        value = if (draggingSeek) seekValueMs.coerceIn(0f, durationMs.toFloat())
+                        else state.playbackPositionMs.toFloat().coerceIn(0f, durationMs.toFloat()),
+                        onValueChange = {
+                            draggingSeek = true
+                            seekValueMs = it
+                        },
+                        onValueChangeFinished = {
+                            draggingSeek = false
+                            onSeekTo(seekValueMs.toLong())
+                        },
+                        enabled = isHost,
+                        valueRange = 0f..durationMs.toFloat(),
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text(formatPlaybackTime(state.playbackPositionMs), color = Quiet, fontSize = 10.sp)
+                        Text(formatPlaybackTime(state.playbackDurationMs), color = Quiet, fontSize = 10.sp)
+                    }
+                } else {
+                    Text(
+                        "Preparing playback controls…",
+                        color = Quiet,
+                        fontSize = 10.sp,
+                    )
+                }
+                if (isHost) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        SoftButton(
+                            text = "Previous",
+                            onClick = { onSkipTrack(-1) },
+                            enabled = state.tracks.indexOfFirst { it.track.id == state.activeTrackId } > 0,
+                            modifier = Modifier.weight(1f),
+                        )
+                        SoftButton(
+                            text = "−10s",
+                            onClick = { onSeekBy(-10L) },
+                            enabled = state.activeTrackId != null,
+                            modifier = Modifier.weight(1f),
+                        )
+                        SoftButton(
+                            text = "+10s",
+                            onClick = { onSeekBy(10L) },
+                            enabled = state.activeTrackId != null,
+                            modifier = Modifier.weight(1f),
+                        )
+                        SoftButton(
+                            text = "Next",
+                            onClick = { onSkipTrack(1) },
+                            enabled = state.tracks.indexOfFirst { it.track.id == state.activeTrackId }
+                                in 0 until (state.tracks.lastIndex),
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                }
             }
             if (state.tracks.size > 1) {
                 Panel {
@@ -722,13 +826,20 @@ private fun RoomContent(
                 onClick = onChat,
                 modifier = Modifier.weight(1f),
             )
-            SoftButton(
+            DangerSoftButton(
                 text = "Leave room",
                 onClick = onLeave,
                 modifier = Modifier.weight(1f),
             )
         }
     }
+}
+
+private fun formatPlaybackTime(milliseconds: Long): String {
+    val totalSeconds = milliseconds.coerceAtLeast(0L) / 1000L
+    val minutes = totalSeconds / 60L
+    val seconds = totalSeconds % 60L
+    return "%d:%02d".format(Locale.US, minutes, seconds)
 }
 
 @Composable
@@ -790,6 +901,31 @@ private fun SoftButton(
         Text(
             text,
             color = if (enabled) Ink else Quiet,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.SemiBold,
+        )
+    }
+}
+
+@Composable
+private fun DangerSoftButton(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+) {
+    Box(
+        modifier = modifier
+            .clip(RoundedCornerShape(14.dp))
+            .background(if (enabled) Color(0xFF251C22) else Color.White.copy(alpha = 0.025f))
+            .border(1.dp, if (enabled) Color(0xFF523742) else Line, RoundedCornerShape(14.dp))
+            .clickable(enabled = enabled, onClick = onClick)
+            .padding(horizontal = 15.dp, vertical = 13.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text,
+            color = if (enabled) Color(0xFFE59AA7) else Quiet,
             fontSize = 12.sp,
             fontWeight = FontWeight.SemiBold,
         )
