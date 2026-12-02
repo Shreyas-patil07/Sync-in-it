@@ -360,42 +360,49 @@ fun SyncInItApp(viewModel: SyncInItViewModel = viewModel()) {
             }
 
             if (showIntro) {
-                Row(
+                val introFade = ((introProgress - 0.78f) / 0.22f).coerceIn(0f, 1f)
+                Box(
                     modifier = Modifier
-                        .align(Alignment.Center)
-                        .offset(
-                            x = (22.dp - (maxWidth - 130.dp) / 2) * introProgress,
-                            y = (24.dp - (maxHeight - 34.dp) / 2) * introProgress,
-                        )
-                        .graphicsLayer {
-                            val scale = 1f - (0.16f * introProgress)
-                            scaleX = scale
-                            scaleY = scale
-                            alpha = 1f - ((introProgress - 0.78f) / 0.22f).coerceIn(0f, 1f)
-                        },
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        .fillMaxSize()
+                        .background(Page.copy(alpha = 1f - introFade)),
                 ) {
-                    androidx.compose.foundation.Image(
-                        painter = painterResource(R.drawable.sync_in_it_logo),
-                        contentDescription = "Sync In It",
-                        modifier = Modifier.size(26.dp),
-                        contentScale = ContentScale.Fit,
-                    )
-                    Text(
-                        text = buildAnnotatedString {
-                            append("sync")
-                            pushStyle(SpanStyle(brush = BrandBrush))
-                            append("in")
-                            pop()
-                            append("it")
-                        },
-                        color = Ink,
-                        fontFamily = Geist,
-                        fontSize = 19.sp,
-                        fontWeight = FontWeight.Bold,
-                        letterSpacing = (-1.2).sp,
-                    )
+                    Row(
+                        modifier = Modifier
+                            .align(Alignment.Center)
+                            .offset(
+                                x = (22.dp - (maxWidth - 130.dp) / 2) * introProgress,
+                                y = (24.dp - (maxHeight - 34.dp) / 2) * introProgress,
+                            )
+                            .graphicsLayer {
+                                val scale = 1f - (0.16f * introProgress)
+                                scaleX = scale
+                                scaleY = scale
+                                alpha = 1f - introFade
+                            },
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        androidx.compose.foundation.Image(
+                            painter = painterResource(R.drawable.sync_in_it_logo),
+                            contentDescription = "Sync In It",
+                            modifier = Modifier.size(26.dp),
+                            contentScale = ContentScale.Fit,
+                        )
+                        Text(
+                            text = buildAnnotatedString {
+                                append("sync")
+                                pushStyle(SpanStyle(brush = BrandBrush))
+                                append("in")
+                                pop()
+                                append("it")
+                            },
+                            color = Ink,
+                            fontFamily = Geist,
+                            fontSize = 19.sp,
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = (-1.2).sp,
+                        )
+                    }
                 }
             }
         }
