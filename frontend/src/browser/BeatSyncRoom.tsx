@@ -1,7 +1,8 @@
+"use client";
+
 // SPDX-License-Identifier: Apache-2.0
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { PointerEvent as ReactPointerEvent } from 'react';
-import './browser-room.css';
 import { estimateClock, makeClockSample, type ClockFit, type ClockProbeSample } from './clockSync';
 
 type Role = 'idle' | 'host' | 'speaker';
@@ -38,8 +39,9 @@ type Playback = {
 };
 type LyricsLine = { time: number; text: string };
 
-const SIGNALING_URL = ((import.meta.env.VITE_SIGNALING_URL as string | undefined)?.trim() ||
-  'wss://sync-in-it.onrender.com/signal');
+import { getSignalingConfig } from "../../lib/signaling-config";
+
+const SIGNALING_URL = getSignalingConfig().url;
 const SIGNALING_HTTP = new URL(SIGNALING_URL.replace(/^ws:/, 'http:').replace(/^wss:/, 'https:')).origin;
 const MAX_QUEUE_FILES = 30;
 
