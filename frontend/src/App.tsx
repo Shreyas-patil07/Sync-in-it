@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
 import { useEffect, useState } from 'react';
-import type { ReactNode } from 'react';
 import BrowserRoom from './browser/BeatSyncRoom';
 
 const REPO = 'https://github.com/Shreyas-patil07/Sync-in-it';
@@ -39,10 +38,6 @@ function usePage(): [Page, (page: NavigablePage) => void] {
   return [page, navigate];
 }
 
-function Eyebrow({ children }: { children: ReactNode }) {
-  return <p className="eyebrow"><span className="eyebrow-mark" />{children}</p>;
-}
-
 function Arrow({ diagonal = false }: { diagonal?: boolean }) {
   return <span className="arrow-symbol" aria-hidden="true">{diagonal ? '↗' : '→'}</span>;
 }
@@ -73,17 +68,14 @@ function Hero({ navigate }: { navigate: (page: NavigablePage) => void }) {
       <div className="hero-brand-lockup">
         <img src="/images/sync_in_it.png" alt="Sync In It logo" />
         <span>sync<span>in</span>it</span>
-        <small>ONE SOURCE · MANY LISTENERS</small>
       </div>
       <div className="hero-copy">
-        <Eyebrow>CURRENT PRODUCT · LITE</Eyebrow>
-        <h1 id="hero-title">Listen together.<br /><span className="hero-gradient">Stay on the same timeline.</span></h1>
-        <p className="hero-lede">Sync In It is building a multi-device listening experience. Lite is the current product: one shared audio source, browser-side decoding, room-based playback scheduling and per-device controls.</p>
+        <h1 id="hero-title">Listen together.<br /><span className="hero-gradient">On every device.</span></h1>
+        <p className="hero-lede">Start a room, upload a track and invite others to listen. Each device downloads and plays the track locally, with controls for the Host and Speakers.</p>
         <div className="hero-actions">
           <button className="button button-primary" onClick={() => navigate('lite')}>Open Lite <Arrow /></button>
-          <a className="button button-secondary" href={LITE_DOC} target="_blank" rel="noreferrer">Explore how it works <Arrow diagonal /></a>
+          <a className="button button-secondary" href={LITE_DOC} target="_blank" rel="noreferrer">How it works <Arrow diagonal /></a>
         </div>
-        <div className="hero-status"><span className="status-point" /><span>Lite · Active development</span><span className="status-separator">·</span><span>Native Android + iOS next</span></div>
       </div>
     </div>
   </section>;
@@ -99,9 +91,8 @@ function Capabilities() {
   return <section className="section highlights-section" id="capabilities">
     <div className="shell">
       <div className="section-heading" data-reveal>
-        <Eyebrow>THE CURRENT PRODUCT</Eyebrow>
-        <h2>Shared source.<br /><span className="heading-gradient">Local playback.</span></h2>
-        <p>Lite separates audio delivery from playback. Each device decodes and plays locally instead of receiving a live audio stream from the Host.</p>
+        <h2>One track.<br /><span className="heading-gradient">Played on every device.</span></h2>
+        <p>The Host uploads a track once. Everyone downloads it and plays it locally instead of receiving a live stream from the Host.</p>
       </div>
       <div className="highlight-grid">
         {capabilities.map((item, index) => <article className="highlight-card" data-reveal key={item.title}>
@@ -119,17 +110,16 @@ function Workstreams({ navigate }: { navigate: (page: NavigablePage) => void }) 
   return <section className="section milestones-section" id="workstreams">
     <div className="shell">
       <div className="section-heading" data-reveal>
-        <Eyebrow>PRODUCT ROADMAP</Eyebrow>
-        <h2>One active stream.<br /><span className="heading-gradient">One next stream.</span></h2>
-        <p>The retired Python/FastAPI + LiveKit Android system is no longer part of the active product.</p>
+        <h2>Available now.<br /><span className="heading-gradient">In development.</span></h2>
+        <p>Lite is available in the browser. Native Android is in development, and an iOS app is planned.</p>
       </div>
       <div className="milestone-grid">
         <article className="milestone-card" data-reveal>
           <span>NOW</span>
           <div>
             <h3>Lite</h3>
-            <b>Current primary stream</b>
-            <p>React + TypeScript frontend, Node.js BeatSync room service, shared audio uploads and browser-side scheduled playback.</p>
+            <b>Available now</b>
+            <p>Browser rooms with shared audio, local playback and controls for each device.</p>
             <a className="inline-link" href="/lite" onClick={(event) => { event.preventDefault(); navigate('lite'); }}>Launch Lite <Arrow /></a>
           </div>
         </article>
@@ -137,20 +127,19 @@ function Workstreams({ navigate }: { navigate: (page: NavigablePage) => void }) 
           <span>NEXT</span>
           <div>
             <h3>Native Android + iOS</h3>
-            <b>Next primary development stream · planned</b>
-            <p>Kotlin / Jetpack Compose and Swift / SwiftUI, with native decoding, output, scheduling, networking, cache and QR scanning.</p>
+            <b>Android in development · iOS planned</b>
+            <p>The Android app is being built with Kotlin. An iOS app using Swift is planned.</p>
             <a className="inline-link" href={MOBILE_DOC} target="_blank" rel="noreferrer">Read the native app plan <Arrow diagonal /></a>
           </div>
         </article>
       </div>
-      <p className="validation-footnote">The native clients are not implemented yet. Their shared protocol and connection to the Node room service must be designed before mobile networking begins.</p>
     </div>
   </section>;
 }
 
 const questions = [
-  { question: 'Is Lite the current main product?', answer: 'Yes. The Lite frontend and Node.js BeatSync room service are the active product and deployment path.' },
-  { question: 'Does scheduled playback guarantee identical sound timing?', answer: 'No. Clock-based scheduling aligns target playback times, but browsers, operating systems, DACs and speakers have different output paths. Acoustic synchronization must be measured on physical devices.' },
+  { question: 'What is Lite?', answer: 'Lite is the browser app for listening to a track together across multiple devices.' },
+  { question: 'Will playback start at exactly the same time on every device?', answer: 'Not necessarily. Clock-based scheduling aligns target playback times, but browsers, operating systems, DACs and speakers have different output paths. Timing differences must be measured on physical devices.' },
   { question: 'Are native Android and iOS apps available?', answer: 'Not yet. They are the next planned development stream. The proposed stacks are Kotlin with Jetpack Compose for Android and Swift with SwiftUI for iOS.' },
   { question: 'Is the old LiveKit Android app still supported?', answer: 'No. The Python/FastAPI + LiveKit system has been retired from the active product and Render deployment. Previously published APKs are historical and unsupported.' },
 ];
@@ -159,10 +148,9 @@ function FAQ() {
   return <section className="section faq-section" id="faq">
     <div className="shell faq-layout">
       <div className="faq-copy" data-reveal>
-        <Eyebrow>PRODUCT STATUS</Eyebrow>
-        <h2>Clear scope.<br /><span className="heading-gradient">No false claims.</span></h2>
-        <p>What is active now, what comes next and what has been retired.</p>
-        <a className="inline-link" href={DIRECTION_DOC} target="_blank" rel="noreferrer">Read current product direction <Arrow diagonal /></a>
+        <h2>Questions</h2>
+        <p>Answers about Lite, playback and the mobile apps.</p>
+        <a className="inline-link" href={DIRECTION_DOC} target="_blank" rel="noreferrer">Project details <Arrow diagonal /></a>
       </div>
       <div className="faq-list" data-reveal>
         {questions.map((item, index) => <details className="faq-item" key={item.question} open={index === 0}>
@@ -177,13 +165,13 @@ function FAQ() {
 function Footer() {
   return <footer className="site-footer">
     <div className="shell footer-main">
-      <div className="footer-brand"><Brand compact /><p>One source. Many listeners.<br />Lite is the current product.<br />Native Android + iOS are next.</p></div>
+      <div className="footer-brand"><Brand compact /><p>Play the same track on multiple devices.</p></div>
       <div className="footer-columns">
         <div><span>PRODUCT</span><a href="/lite">Lite</a><a href={LITE_DOC} target="_blank" rel="noreferrer">Lite architecture</a><a href={MOBILE_DOC} target="_blank" rel="noreferrer">Native app direction</a></div>
-        <div><span>PROJECT</span><a href={DIRECTION_DOC} target="_blank" rel="noreferrer">Current product direction</a><a href={REPO} target="_blank" rel="noreferrer">GitHub ↗</a></div>
+        <div><span>PROJECT</span><a href={DIRECTION_DOC} target="_blank" rel="noreferrer">Project details</a><a href={REPO} target="_blank" rel="noreferrer">GitHub ↗</a></div>
       </div>
     </div>
-    <div className="shell footer-bottom"><span>© 2026 Sync In It</span><span>Lite active · Native apps planned</span></div>
+    <div className="shell footer-bottom"><span>© 2026 Sync In It</span></div>
   </footer>;
 }
 
@@ -195,9 +183,8 @@ function Home({ navigate }: { navigate: (page: NavigablePage) => void }) {
     <FAQ />
     <section className="closing-section shell" data-reveal>
       <div className="closing-content">
-        <Eyebrow>START LISTENING</Eyebrow>
-        <h2>Open a room. Bring your devices.</h2>
-        <p>Launch Lite to create a room, invite Speakers and explore the shared listening experience.</p>
+        <h2>Ready to listen?</h2>
+        <p>Open Lite, start a room and invite others to join from their devices.</p>
         <div className="closing-actions">
           <button className="button button-light" onClick={() => navigate('lite')}>Open Lite <Arrow /></button>
           <a className="button button-outline-light" href={MOBILE_DOC} target="_blank" rel="noreferrer">Native app roadmap</a>
@@ -211,10 +198,9 @@ function Home({ navigate }: { navigate: (page: NavigablePage) => void }) {
 function LegacyPage({ navigate }: { navigate: (page: NavigablePage) => void }) {
   return <main id="main-content" className="downloads-page">
     <section className="downloads-hero shell">
-      <Eyebrow>LEGACY ANDROID BUILDS · RETIRED</Eyebrow>
       <h1>Old Android preview.<br /><span className="hero-gradient">No longer supported.</span></h1>
       <p>The previous Android cloud client depended on the retired Python/FastAPI + LiveKit backend. That backend is no longer deployed. Existing APKs are historical artifacts and should not be treated as current product downloads.</p>
-      <div className="download-warning"><b>Use the current product</b><p>Lite is the active Sync In It experience. Native Android and iOS applications are planned as the next development stream.</p></div>
+      <div className="download-warning"><b>Try Lite instead</b><p>The browser app is available now. Native Android is in development, and an iOS app is planned.</p></div>
       <div className="hero-actions">
         <button className="button button-primary" onClick={() => navigate('lite')}>Open Lite <Arrow /></button>
         <a className="button button-secondary" href={MOBILE_DOC} target="_blank" rel="noreferrer">View native app plan <Arrow diagonal /></a>
