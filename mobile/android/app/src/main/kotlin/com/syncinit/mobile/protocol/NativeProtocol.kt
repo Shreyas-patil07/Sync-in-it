@@ -6,6 +6,7 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.jsonObject
@@ -58,6 +59,7 @@ data class NativeServerEvent(
     val t2: Long? = null,
     val readyPeers: Int? = null,
     val totalPeers: Int? = null,
+    val resumePlayback: Boolean? = null,
     val raw: JsonObject,
 )
 
@@ -119,6 +121,13 @@ object NativeProtocol {
         put("requestId", requestId)
     }
 
+    fun seekRequest(trackId: String, positionSeconds: Double, requestId: String) = buildJsonObject {
+        put("type", "seek-request")
+        put("requestId", requestId)
+        put("trackId", trackId)
+        put("trackPositionSeconds", positionSeconds.coerceAtLeast(0.0))
+    }
+
     fun ntpProbe(t0: Long, requestId: String) = buildJsonObject {
         put("type", "ntp-probe")
         put("requestId", requestId)
@@ -139,6 +148,7 @@ object NativeProtocol {
         fun integer(name: String) = value[name]?.jsonPrimitive?.longOrNull?.toInt()
         fun long(name: String) = value[name]?.jsonPrimitive?.longOrNull
         fun double(name: String) = value[name]?.jsonPrimitive?.doubleOrNull
+        fun boolean(name: String) = value[name]?.jsonPrimitive?.booleanOrNull
 
         val snapshot = value["snapshot"] as? JsonObject
         val trackArray = (snapshot?.get("tracks") as? JsonArray)
@@ -183,6 +193,7 @@ object NativeProtocol {
             t2 = long("t2"),
             readyPeers = readyPeers,
             totalPeers = peers?.size,
+            resumePlayback = boolean("resumePlayback"),
             raw = value,
         )
     }.getOrNull()
