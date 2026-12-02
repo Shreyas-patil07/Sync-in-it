@@ -4,82 +4,73 @@
   <img src="frontend/public/images/sync_in_it.png" alt="Sync In It logo" width="260" />
 </p>
 
-> Android-first multi-phone audio distribution using backend-issued QR invitations and LiveKit Cloud media delivery.
+> A multi-device listening experience. Browser Studio is the current product; native Android and iOS apps are the next development stream.
 
-**Project website:** [Sync In It](./frontend)
+**Website:** https://syncmp3.vercel.app  
+**Browser Studio:** https://syncmp3.vercel.app/browser  
+**Repository:** https://github.com/Shreyas-patil07/Sync-in-it
 
-**Browser Studio:** open `/browser` on the project website · [Deployment and validation guide](docs/Browser_Studio.md)
+## Product direction
 
-## Current branch and release state
+| Stream | Status | Scope |
+|---|---|---|
+| **Browser Studio** | **Current primary product** | BeatSync-based browser rooms, shared audio queue, per-device decoding, clock probing, scheduled playback, chat and room controls |
+| **Native Android + iOS** | **Next primary development stream** | Kotlin + Jetpack Compose and Swift + SwiftUI, using native audio, scheduling, networking, storage and QR APIs |
+| Python/FastAPI + LiveKit Android cloud system | **Retired** | Removed from the active product and deployment path |
 
-- **Current main commit:** `9f46f905ada3fe654aeec1053c1e620034e63d67` — cloud transport migration merged through [PR #94](https://github.com/Shreyas-patil07/Sync-in-it/pull/94).
-- **Latest published APK:** [v0.8.0](https://github.com/Shreyas-patil07/Sync-in-it/releases/tag/v0.8.0). It is the previous direct-LAN implementation and is not the cloud migration.
-- **Current main architecture:** Render-hosted FastAPI session/authentication service + LiveKit Cloud SFU + LiveKit Android SDK.
-- **v0.9.0:** release notes and cloud implementation are on main, but no v0.9.0 tag or APK has been published. The current main-branch publisher is preview-only. This release-preparation branch adds a separate production-signed stable lane; it requires production signing secrets, an explicit manual sign-off and cleared release notes before it can publish.
+The native application direction is documented in [Native Android and iOS Apps](docs/future/Native_Android_iOS_Apps.md). It is a planned stream, not an implemented app. Its backend/protocol integration with Browser Studio remains an architecture decision; do not assume the current Browser Studio server is already a mobile API.
 
-## Important product limitation
+## Current architecture
 
-The cloud transport currently uses standard LiveKit/WebRTC remote-audio playout. It does **not** preserve the earlier sample-indexed jitter buffer, clock estimator, READY gate, common playback ANCHOR or custom AudioTrack playout scheduler.
+- **Frontend:** React, TypeScript and Vite. Browser Studio is served at `/browser`.
+- **Room service:** Node.js in `browser-signaling/`, deployed to Render at `https://sync-in-it.onrender.com`.
+- **WebSocket:** `wss://sync-in-it.onrender.com/signal`.
+- **Audio plane:** the Host uploads the selected audio once; each browser client downloads and decodes the same source locally, then schedules local Web Audio playback using the room clock model.
+- **Deployment:** Vercel serves the frontend; Render runs the Node room service.
 
-**Do not describe the current cloud build as synchronized multi-phone playback.** Shared clock mapping, timestamped playout scheduling, drift correction, output-latency compensation and acoustic calibration are not implemented or measured in this architecture. A successful build, QR join, WebRTC connection or PCM frame count is not proof of synchronized audible output.
+The active service does **not** expose the retired FastAPI session API or LiveKit media ingress. No LiveKit credentials are required by the current Browser Studio service.
 
-## Cloud architecture
+## Run and test
 
-Host Android sends 48 kHz stereo PCM16 frames in 20 ms packets to an authenticated Render WebSocket ingress. The FastAPI backend publishes those frames through its Python LiveKit RTC publisher into a LiveKit Cloud room. Speaker Android devices subscribe to the room over WebRTC.
-
-The backend also handles session creation, eight-character join codes, role-scoped LiveKit access tokens, QR invitation validation and device presence. The Host QR contains a session ID and join code only; it does not contain a LAN address or bearer token. Phones can join from different internet connections without sharing Wi-Fi.
-
-## Cloud configuration
-
-Configure these variables on the Render backend service:
-
-| Variable | Purpose |
-|---|---|
-| LIVEKIT_URL | LiveKit project WebSocket URL (wss://...) |
-| LIVEKIT_API_KEY | LiveKit server API key |
-| LIVEKIT_API_SECRET | LiveKit server API secret |
-
-Keep `LIVEKIT_API_SECRET` on the backend only. Never put it in Android resources, BuildConfig, source control, QR payloads or diagnostic logs.
-
-## Media format
-
-- Host audio is converted to 48 kHz, stereo, signed PCM16.
-- Each uplink frame contains 960 samples per channel (20 ms; 3,840 bytes).
-- Android sends binary frames to the authenticated Render WebSocket ingress.
-- The Python backend publishes each frame to a LiveKit audio track.
-- Speakers subscribe using role-scoped LiveKit credentials.
-
-## Build and test
-
-Requirements: JDK 17, Gradle 8.13, Android SDK 36 and Python 3.11+.
+Requirements: Node.js 22+ and npm.
 
 ```bash
-gradle -p android :app:assembleDebug :backend:check --stacktrace
-python -m pip install -e "backend[test]"
-cd backend
-python -m pytest
+cd browser-signaling
+npm ci
+npm test
+
+cd ../frontend
+npm ci
+npm run build
 ```
 
-The Android build includes the LiveKit Android SDK and Google Play services Code Scanner. The scanner requires a working Play services Code Scanner component on the device. The Host supports a selected local audio file, eligible Android app-playback capture or a diagnostic test tone.
+For local Browser Studio development, run the room service on port 8787 and set the frontend environment variable:
 
-## Current limitations and operational risks
+```bash
+VITE_SIGNALING_URL=ws://localhost:8787/signal
+```
 
-- Render Free uses ephemeral local SQLite storage. Session data is not durable across instance replacement, and active WebSocket/LiveKit publisher state is process-local. A service restart interrupts active sessions.
-- The current backend runs as one Render instance. Multi-instance coordination and durable event/session storage are not implemented.
-- LiveKit credentials and actual Host-publish/Speaker-subscribe behavior still require live integration validation; a healthy FastAPI endpoint alone does not prove media works.
-- Android system playback capture is subject to the source app's capture policy and may be silent for protected or capture-restricted content.
-- iOS Speaker support and measured 6–10-device capacity are not implemented or validated.
-- Physical cross-network playback and acoustic synchronization have not been demonstrated.
+## Important limitations
 
-## Release readiness
+- Render Free keeps room state and uploaded audio in process memory. A restart or suspension clears active rooms and uploads.
+- Provider-backed music search requires an optional compatible `PROVIDER_URL`.
+- Clock-based scheduling does not by itself prove sample-accurate acoustic alignment across different devices. No acoustic tolerance should be claimed without repeatable physical-device measurements.
+- Native Android and iOS support is not implemented yet.
 
-See [v0.9.0 stable release readiness](docs/Release_Readiness_v0.9.0.md) for the current go/no-go checklist and required evidence. The current v0.9.0 notes intentionally describe an engineering preview, not a stable synchronized-speaker release.
+## Repository map
+
+- `frontend/` — active website and Browser Studio UI.
+- `browser-signaling/` — active Node.js room/signaling and media service.
+- `docs/Browser_Studio.md` — current architecture, deployment and validation notes.
+- `docs/future/Native_Android_iOS_Apps.md` — next mobile development stream.
+- `android/` — retired Android/LiveKit prototype retained as historical reference only; it is not part of the active build or release pipeline.
+- `sim/`, `core/`, and `tools/` — engineering/simulation material; the Python simulator is not a server backend and is not deployed.
 
 ## Project records
 
-- [Current implementation status](docs/11_Current_Implementation_Status.md)
-- [Android application](android/README.md)
-- [Backend API and LiveKit media ingress](backend/README.md)
-- [Test results](docs/Test_Results.md)
-- [Architecture decisions](docs/ADR/Architecture_Decisions.md)
-- [Future native Android and iOS app direction](docs/future/Native_Android_iOS_Apps.md) — proposal only
+- [Current product direction](docs/00_Project_Direction.md)
+- [Browser Studio architecture and deployment](docs/Browser_Studio.md)
+- [Native Android and iOS app direction](docs/future/Native_Android_iOS_Apps.md)
+- [Archived Android/LiveKit implementation notes](docs/11_Current_Implementation_Status.md)
+- [Historical test results](docs/Test_Results.md)
+- [Architecture decision records](docs/ADR/Architecture_Decisions.md)
