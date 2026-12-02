@@ -237,6 +237,58 @@ class NativePlaybackService : Service() {
         }
     }
 
+    fun seekBy(seconds: Long) {
+        val state = _uiState.value
+        if (state.role != "Host") {
+            _uiState.update { it.copy(message = "Only the Host can change the playback position.") }
+            return
+        }
+        val trackId = activeTrackId
+        if (trackId == null) {
+            _uiState.update { it.copy(message = "Select a track before seeking.") }
+            return
+        }
+        if (serverClockOffsetMs == null) {
+            _uiState.update { it.copy(message = "Still measuring the server clock. Try again in a moment.") }
+            return
+        }
+
+        val offsetMs = seconds.coerceIn(-86_400L, 86_400L) * 1_000L
+        val requestedPositionMs = (player.currentPosition + offsetMs).coerceAtLeast(0L)
+        val durationMs = player.duration
+        val positionMs = if (durationMs > 0L) minOf(requestedPositionMs, durationMs) else requestedPositionMs
+
+        if (signaling.requestSeek(trackId, positionMs / 1_000.0)) {
+            _uiState.update { it.copy(message = "Seek scheduled for every device…") }
+        } else {
+            _uiState.update { it.copy(message = "Could not send the seek request.") }
+        }
+    }
+
+    fun skipTrack(direction: Int) {
+        val state = _uiState.value
+        if (state.role != "Host") {
+            _uiState.update { it.copy(message = "Only the Host can change the selected track.") }
+            return
+        }
+        if (direction == 0) return
+
+        val currentIndex = state.tracks.indexOfFirst { it.track.id == activeTrackId }
+        if (currentIndex < 0) {
+            _uiState.update { it.copy(message = "Select a track before skipping.") }
+            return
+        }
+
+        val nextIndex = currentIndex + if (direction > 0) 1 else -1
+        val nextTrack = state.tracks.getOrNull(nextIndex)?.track
+        if (nextTrack == null) {
+            val edge = if (direction > 0) "next" else "previous"
+            _uiState.update { it.copy(message = "There is no $edge track in the queue.") }
+            return
+        }
+        selectTrack(nextTrack.id)
+    }
+
     fun sendChatMessage(message: String): Boolean {
         val body = message.trim().take(500)
         if (body.isBlank() || _uiState.value.activeRoomCode == null) return false
