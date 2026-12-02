@@ -17,18 +17,19 @@ The retired Python/FastAPI + LiveKit system is not a foundation or dependency fo
 | Language | Kotlin | Swift |
 | UI | Jetpack Compose | SwiftUI |
 | Audio decoding | MediaCodec | AVFoundation |
-| Audio output | AudioTrack | AVAudioEngine |
-| Audio scheduling | Audio timestamps | AVAudioTime |
+| Audio output | Oboe (AAudio; OpenSL ES fallback) | AVAudioEngine + AVAudioPlayerNode |
+| Audio scheduling | Oboe stream timestamps + sample-frame scheduling | AVAudioTime host-clock scheduling |
 | Networking | OkHttp / WebSocket | URLSession |
 | Local cache | App cache | FileManager |
 | QR scanner | CameraX / ML Kit | Vision / AVFoundation |
 
 ## Design direction
 
-- Prefer native platform APIs for latency-sensitive audio work rather than routing playback through a web view.
+- Prefer native platform APIs for latency-sensitive audio work rather than routing playback through a web view. On Android, use Oboe over AAudio where available, with Oboe's OpenSL ES fallback for older supported devices; keep AudioTrack as a compatibility fallback, not the primary low-latency engine. On iOS, schedule prepared PCM through AVAudioPlayerNode at a future AVAudioTime.
 - Keep session protocol and playback-state semantics compatible across Android and iOS.
 - Treat output timestamps as platform clock observations that require validation; do not equate an API timestamp with acoustic arrival at the listener.
 - Separate decoding, buffering, output and scheduling so each stage can be profiled independently.
+- Keep low-latency output streams active only while playback is required; avoid continuous polling and unnecessary wake locks. Prefer callback-driven audio, bounded buffers and a defined cache policy to control CPU and battery cost.
 - Cache supported audio files locally where appropriate, with explicit storage limits and cleanup behavior.
 - Use QR codes for session invitations or pairing, with a reviewed token lifetime and join-authorization flow.
 - Preserve the Lite shared-source user experience where appropriate, but do not assume browser APIs or implementation details translate directly to native audio stacks.
@@ -115,3 +116,9 @@ The audio plane is file transfer plus local playback. The server does not stream
 ### Recommended first implementation slice
 
 Build a native Android Host/Speaker vertical slice against a frozen, versioned contract: connect, create/join, upload/download one supported audio file, decode locally, report readiness, perform NTP clock probes, then schedule play/pause. Keep all optional controls out of the first slice. Once this passes on physical devices, implement the same contract in Swift/AVFoundation for iOS. The contract and test fixtures remain platform-neutral.
+
+### Audio API rationale
+
+Android's official low-latency guidance recommends Oboe, requesting low-latency performance mode, using data callbacks, avoiding blocking work in the callback, and using the device's natural sample rate (commonly 48 kHz). Oboe uses AAudio on Android 8.1/API 27 and newer, with OpenSL ES on older supported versions. Exclusive sharing is a best-effort optimization, not a guarantee, so the app must fall back cleanly when unavailable. See [Android low-latency audio guidance](https://developer.android.com/games/sdk/oboe/low-latency-audio).
+
+On iOS, AVAudioPlayerNode can schedule a prepared buffer at a specified AVAudioTime, giving the app an explicit host-clock scheduling point. See [Apple AVAudioPlayerNode documentation](https://developer.apple.com/documentation/avfaudio/avaudioplayernode).
