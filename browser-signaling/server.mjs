@@ -712,6 +712,45 @@ function handleMessage(socket, message) {
     return;
   }
 
+  if (message.type === 'seek-request') {
+    const context = requireRoom(socket);
+    if (!context) return;
+    if (!isHost(context.client, context.room)) {
+      sendError(socket, 'permission_denied', 'Only the Host can change the playback position.', requestId);
+      return;
+    }
+    const trackId = String(message.trackId ?? '');
+    if (!context.room.playback?.trackId || context.room.playback.trackId !== trackId ||
+        !context.room.tracks.some((track) => track.id === trackId)) {
+      sendError(socket, 'track_not_active', 'Only the active track can be repositioned.', requestId);
+      return;
+    }
+    const position = Math.max(0, Number(message.trackPositionSeconds) || 0);
+    const resumePlayback = context.room.playback.status === 'playing';
+    const target = Date.now() + scheduleDelay(context.room);
+    context.room.playback = {
+      status: resumePlayback ? 'playing' : 'paused',
+      trackId,
+      trackPositionSeconds: position,
+      serverTimeToExecute: target,
+    };
+    const payload = {
+      type: resumePlayback ? 'schedule-play' : 'schedule-pause',
+      actionId: randomUUID(),
+      trackId,
+      trackPositionSeconds: position,
+      serverTimeToExecute: target,
+      resumePlayback,
+    };
+    broadcast(context.room, payload);
+    send(socket, {
+      ...payload,
+      type: 'seek-scheduled',
+      requestId,
+    });
+    return;
+  }
+
   if (message.type === 'play-request') {
     if (!requireMutation(socket)) return;
     schedulePlay(room, socket, String(message.trackId ?? ''), Number(message.trackPositionSeconds ?? 0), requestId);
@@ -807,13 +846,24 @@ function handleMessage(socket, message) {
   }
 
   if (message.type === 'select-track') {
-    if (!requireMutation(socket)) return;
+    const context = requireRoom(socket);
+    if (!context) return;
+    if (!isHost(context.client, context.room)) {
+      sendError(socket, 'permission_denied', 'Only the Host can change the active track.', requestId);
+      return;
+    }
     const trackId = String(message.trackId ?? '');
-    if (!room.tracks.some((track) => track.id === trackId)) {
+    if (!context.room.tracks.some((track) => track.id === trackId)) {
       sendError(socket, 'track_not_found', 'That track is not in this queue.', requestId);
       return;
     }
-    broadcast(room, { type: 'track-selected', trackId });
+    context.room.playback = {
+      status: 'paused',
+      trackId,
+      trackPositionSeconds: 0,
+      serverTimeToExecute: Date.now(),
+    };
+    broadcast(context.room, { type: 'track-selected', trackId });
     send(socket, { type: 'ack', requestId });
     return;
   }
