@@ -37,7 +37,7 @@ export default function HomePage() {
       <section className="hero" aria-labelledby="hero-title">
         <div className="hero-layout shell">
           <div className="hero-brand-lockup">
-            <Image src="/images/sync_in_it.png" alt="Sync In It" width={240} height={240} priority sizes="(max-width: 760px) 150px, 220px" />
+            <Image src="/images/sync_in_it.svg" alt="Sync In It" width={240} height={240} priority sizes="(max-width: 760px) 150px, 220px" />
             <span>sync<span>in</span>it</span>
             <small>ONE SOURCE / MANY LISTENERS</small>
           </div>
