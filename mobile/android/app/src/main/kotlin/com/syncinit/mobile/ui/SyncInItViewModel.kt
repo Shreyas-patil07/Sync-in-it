@@ -224,7 +224,7 @@ class SyncInItViewModel(application: Application) : AndroidViewModel(application
                     it.copy(
                         activeRoomCode = event.roomCode,
                         role = "Host",
-                        tracks = event.tracks.map(::NativeTrackUi),
+                        tracks = event.tracks.map { NativeTrackUi(it) },
                         message = "Room created. Share the code, then choose one audio file.",
                     )
                 }
@@ -236,7 +236,7 @@ class SyncInItViewModel(application: Application) : AndroidViewModel(application
                     it.copy(
                         activeRoomCode = event.roomCode,
                         role = "Speaker",
-                        tracks = event.tracks.map(::NativeTrackUi),
+                        tracks = event.tracks.map { NativeTrackUi(it) },
                         message = if (event.tracks.isEmpty()) "Joined the room. Waiting for the Host to upload audio." else "Joined the room. Preparing the current audio source…",
                     )
                 }
