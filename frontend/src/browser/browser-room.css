@@ -786,3 +786,110 @@
 
 .bs-track-actions { display:flex; align-items:center; gap:4px; }
 .bs-track-actions .button { min-width:32px; padding-inline:8px; }
+
+
+/* Lite room form controls */
+.browser-room-page .browser-text-input {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  min-height: 46px;
+  padding: 0 14px;
+  border: 1px solid rgba(178,196,240,.16);
+  border-radius: 12px;
+  outline: none;
+  color: #f1f5ff;
+  background: linear-gradient(180deg, rgba(7,12,25,.82), rgba(5,9,20,.76));
+  box-shadow: inset 0 1px rgba(255,255,255,.025);
+  font: 500 13px/1.4 'Geist', sans-serif;
+  letter-spacing: 0;
+  transition: border-color 180ms ease, background 180ms ease, box-shadow 180ms ease;
+}
+.browser-room-page .browser-text-input::placeholder {
+  color: #74819f;
+  opacity: 1;
+}
+.browser-room-page .browser-text-input:hover:not(:disabled) {
+  border-color: rgba(112,202,231,.34);
+}
+.browser-room-page .browser-text-input:focus {
+  border-color: rgba(82,216,237,.68);
+  background: rgba(5,12,26,.96);
+  box-shadow: 0 0 0 3px rgba(82,216,237,.1);
+}
+.browser-room-page .browser-text-input:disabled {
+  color: #77839e;
+  cursor: not-allowed;
+  opacity: .65;
+}
+.bs-search {
+  width: 100%;
+  gap: 10px;
+}
+.bs-search .browser-text-input {
+  flex: 1 1 220px;
+  min-width: 0;
+}
+.bs-search > .button {
+  min-height: 46px;
+  flex: 0 0 auto;
+}
+.bs-upload {
+  transition: border-color 180ms ease, background 180ms ease, transform 180ms ease;
+}
+.bs-upload:hover {
+  border-color: rgba(92,218,238,.58);
+  background: rgba(45,129,151,.13);
+}
+.bs-upload:focus-within {
+  outline: 2px solid rgba(82,216,237,.65);
+  outline-offset: 3px;
+}
+.bs-upload input[type="file"] {
+  display: block;
+  width: 100%;
+  min-height: 46px;
+  padding: 6px 8px;
+  overflow: hidden;
+  border: 1px solid rgba(178,196,240,.16);
+  border-radius: 11px;
+  color: #aab7d2;
+  background: rgba(5,9,20,.68);
+  font: 12px 'Geist', sans-serif;
+  cursor: pointer;
+}
+.bs-upload input[type="file"]::file-selector-button {
+  min-height: 32px;
+  margin: 0 12px 0 0;
+  padding: 7px 12px;
+  border: 1px solid rgba(117,205,229,.24);
+  border-radius: 8px;
+  color: #dff8ff;
+  background: linear-gradient(135deg, rgba(32,142,164,.32), rgba(59,83,150,.34));
+  font: 600 11px 'Geist', sans-serif;
+  cursor: pointer;
+  transition: border-color 180ms ease, background 180ms ease;
+}
+.bs-upload input[type="file"]:hover::file-selector-button {
+  border-color: rgba(117,224,242,.58);
+  background: linear-gradient(135deg, rgba(32,142,164,.48), rgba(59,83,150,.48));
+}
+.bs-chat-log {
+  min-height: 76px;
+  align-content: start;
+}
+.bs-chat-empty {
+  align-self: center;
+  justify-self: center;
+  margin: 8px 0;
+  color: #7584a4;
+  font-size: 11px;
+  line-height: 18px;
+  text-align: center;
+}
+@media (max-width: 620px) {
+  .bs-upload { padding: 17px; }
+  .bs-search { align-items: stretch; }
+  .bs-search .browser-text-input { flex-basis: 100%; }
+  .bs-search > .button { width: 100%; }
+}
