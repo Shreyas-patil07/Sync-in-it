@@ -6,7 +6,7 @@ This is the canonical workstream decision for Sync In It.
 
 ## Workstream priority
 
-### 1. Current primary stream — Browser Studio
+### 1. Current primary stream — Lite
 
 - Frontend: React + TypeScript + Vite.
 - Engine: BeatSync-derived browser room and local playback model.
@@ -35,7 +35,7 @@ The next major product implementation is two native clients:
 | Local cache | App cache | FileManager |
 | QR scanner | CameraX / ML Kit | Vision / AVFoundation |
 
-This is planned, not implemented. Before mobile networking begins, define whether clients share the existing Node room service or require a versioned mobile API. Browser Studio protocol semantics are the reference, not a guarantee that its server is already a mobile backend.
+This is planned, not implemented. Before mobile networking begins, define whether clients share the existing Node room service or require a versioned mobile API. Lite protocol semantics are the reference, not a guarantee that its server is already a mobile backend.
 
 ### Retired stream — Python/FastAPI + LiveKit Android cloud client
 
@@ -54,7 +54,7 @@ This is planned, not implemented. Before mobile networking begins, define whethe
 
 ## Links
 
-- [Browser Studio architecture and deployment](Browser_Studio.md)
+- [Lite architecture and deployment](Lite.md)
 - [Native Android and iOS next stream](future/Native_Android_iOS_Apps.md)
 - [Retired Android prototype](../android/README.md)
 - [Historical Android implementation notes](11_Current_Implementation_Status.md)
