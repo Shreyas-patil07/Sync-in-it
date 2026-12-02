@@ -1,13 +1,13 @@
 # Sync In It Frontend
 
-The active product website and Browser Studio UI. Browser Studio is the current primary development stream; native Android and iOS clients are the next planned stream.
+The active product website and Lite UI. Lite is the current primary development stream; native Android and iOS clients are the next planned stream.
 
 ## Stack
 
 - React + TypeScript
 - Vite
 - Custom responsive CSS
-- Browser Studio uses local Web Audio playback, browser decoding, WebSocket room signaling and HTTP media transfer.
+- Lite uses local Web Audio playback, browser decoding, WebSocket room signaling and HTTP media transfer.
 
 ## Local development
 
@@ -45,8 +45,8 @@ The Render service is defined by the root `render.yaml` and runs `browser-signal
 
 ## Pages
 
-- `/` — project overview, Browser Studio as the current primary product, and the next native-app direction.
-- `/browser` — Browser Studio rooms, Host/Speaker flow, queue controls, per-device mix, timing diagnostics and chat.
+- `/` — project overview, Lite as the current primary product, and the next native-app direction.
+- `/browser` — Lite rooms, Host/Speaker flow, queue controls, per-device mix, timing diagnostics and chat.
 - `/downloads` — legacy Android download route retained only to direct visitors to the current product and explain that old APKs are unsupported.
 
 ## Product boundaries
