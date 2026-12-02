@@ -47,6 +47,7 @@ data class NativeServerEvent(
     val roomCode: String? = null,
     val hostToken: String? = null,
     val snapshot: JsonObject? = null,
+    val playbackTrackId: String? = null,
     val track: NativeTrack? = null,
     val tracks: List<NativeTrack> = emptyList(),
     val chat: NativeChatMessage? = null,
@@ -151,6 +152,8 @@ object NativeProtocol {
         fun boolean(name: String) = value[name]?.jsonPrimitive?.booleanOrNull
 
         val snapshot = value["snapshot"] as? JsonObject
+        val playback = snapshot?.get("playback") as? JsonObject
+        val playbackTrackId = playback?.get("trackId")?.jsonPrimitive?.contentOrNull
         val trackArray = (snapshot?.get("tracks") as? JsonArray)
             ?: (value["tracks"] as? JsonArray)
         val tracks = trackArray?.mapNotNull(::parseTrack).orEmpty()
@@ -181,6 +184,7 @@ object NativeProtocol {
             roomCode = snapshot?.get("roomCode")?.jsonPrimitive?.contentOrNull,
             hostToken = string("hostToken"),
             snapshot = snapshot,
+            playbackTrackId = playbackTrackId,
             track = parseTrack(value["track"]),
             tracks = tracks,
             chat = parseChatMessage(value["chat"]),
