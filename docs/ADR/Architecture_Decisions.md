@@ -448,3 +448,21 @@ These records consolidate decisions and open questions from [docs/System Structu
 5. Do not rename the BeatSync-derived engine or imply that the internal engine was rewritten; this decision changes the product name and public-facing copy only.
 
 **Consequences:** Lite is the single public product name for the active browser application. Existing links and deployment configuration continue to work without route or service disruption. The next major development stream remains native Android and iOS.
+
+
+## ADR-035 — Make /lite the canonical Lite route
+
+**Status:** Accepted  
+**Date:** 2 December 2026  
+**Supersedes:** ADR-034, decision 3 (temporary retention of `/browser` as the main route).
+
+**Context:** After renaming Browser Studio to Lite, the old `/browser` path remained the public route. The product name and URL should now be consistent.
+
+**Decision:**
+1. Make `/lite` the canonical URL for Sync In It Lite.
+2. Add a permanent HTTP 308 redirect from `/browser` to `/lite` at the Vercel routing layer.
+3. Make the frontend recognize `/lite` as the Lite page. Also normalize `/browser` to `/lite` in client-side development environments where the Vercel redirect is not applied.
+4. Update navigation, calls to action, documentation and project links to use `/lite`.
+5. Leave the internal `frontend/src/browser/` source directory and `browser-signaling/` service path unchanged; these are implementation names, not public routes.
+
+**Consequences:** New links use `/lite`. Existing `/browser` bookmarks continue to work by redirecting to the canonical route. No backend, signaling protocol or room state behavior changes.
