@@ -18,8 +18,8 @@ android {
         applicationId = "com.syncinit.mobile"
         minSdk = 26
         targetSdk = 35
-        versionCode = 4
-        versionName = "0.2.2-preview.1"
+        versionCode = 5
+        versionName = "0.2.3-preview.1"
         buildConfigField("String", "SIGNALING_URL", "\"$signalingUrl\"")
         buildConfigField("String", "MEDIA_BASE_URL", "\"$mediaBaseUrl\"")
     }
@@ -36,6 +36,7 @@ dependencies {
     val composeBom = platform("androidx.compose:compose-bom:2025.10.00")
     implementation(composeBom)
     implementation("androidx.activity:activity-compose:1.11.0")
+    implementation("androidx.core:core-splashscreen:1.2.0")
     implementation("androidx.compose.foundation:foundation")
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.ui:ui")
