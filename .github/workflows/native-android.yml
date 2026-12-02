@@ -57,9 +57,9 @@ jobs:
           VERSION="${TAG#native-android-v}"
           NOTES_FILE="$RUNNER_TEMP/native-android-release-notes.md"
           cat > "$NOTES_FILE" <<'EOF'
-          ## Native Android 0.2.1 Preview 1
+          ## Native Android 0.2.2 Preview 1
 
-          This preview fixes background session ownership and long-running playback behavior.
+          This preview adds the branded, simplified Android interface and a redesigned room chat experience, building on the background playback and native shared-audio features.
 
           ### Included
           - A started Android media foreground service owns the room WebSocket, ExoPlayer, scheduled commands and room state independently of the Activity.
@@ -68,6 +68,9 @@ jobs:
           - 20-second WebSocket ping interval to detect idle/stale signaling connections.
           - Android 13+ notification permission request and battery-settings shortcut.
           - Existing Native Protocol v1 Host/Speaker upload, download, readiness and scheduled play/pause flow.
+          - Website-matched Sync In It logo, typography, dark theme and accent treatment.
+          - Simplified user-facing room and playback screens; developer diagnostics removed from the primary UI.
+          - Minimal room chat bottom sheet with message composer, sender labels, timestamps, lazy message rendering and restored recent room messages.
 
           ### Background behavior and limitations
           - Dismissing the app from Recents does not stop the explicitly started service.
