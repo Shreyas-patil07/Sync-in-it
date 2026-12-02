@@ -697,6 +697,7 @@ private fun RoomContent(
                     )
                 }
                 if (isHost) {
+                    val activeIndex = state.tracks.indexOfFirst { it.track.id == state.activeTrackId }
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
@@ -705,26 +706,31 @@ private fun RoomContent(
                         SoftButton(
                             text = "Previous",
                             onClick = { onSkipTrack(-1) },
-                            enabled = state.tracks.indexOfFirst { it.track.id == state.activeTrackId } > 0,
-                            modifier = Modifier.weight(1f),
-                        )
-                        SoftButton(
-                            text = "−10s",
-                            onClick = { onSeekBy(-10L) },
-                            enabled = state.activeTrackId != null,
-                            modifier = Modifier.weight(1f),
-                        )
-                        SoftButton(
-                            text = "+10s",
-                            onClick = { onSeekBy(10L) },
-                            enabled = state.activeTrackId != null,
+                            enabled = activeIndex > 0,
                             modifier = Modifier.weight(1f),
                         )
                         SoftButton(
                             text = "Next",
                             onClick = { onSkipTrack(1) },
-                            enabled = state.tracks.indexOfFirst { it.track.id == state.activeTrackId }
-                                in 0 until (state.tracks.lastIndex),
+                            enabled = activeIndex >= 0 && activeIndex < state.tracks.lastIndex,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        SoftButton(
+                            text = "−10 seconds",
+                            onClick = { onSeekBy(-10L) },
+                            enabled = state.activeTrackId != null,
+                            modifier = Modifier.weight(1f),
+                        )
+                        SoftButton(
+                            text = "+10 seconds",
+                            onClick = { onSeekBy(10L) },
+                            enabled = state.activeTrackId != null,
                             modifier = Modifier.weight(1f),
                         )
                     }
