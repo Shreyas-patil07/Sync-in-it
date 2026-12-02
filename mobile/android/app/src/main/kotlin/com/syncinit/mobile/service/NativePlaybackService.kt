@@ -77,6 +77,9 @@ class NativePlaybackService : Service() {
     private var preloadJob: Job? = null
     private var preloadingTrackId: String? = null
     private val preloadQueue = linkedMapOf<String, NativeTrack>()
+    private val preloadCompletions = mutableMapOf<String, CompletableDeferred<Unit>>()
+    private val preloadedTrackIds = mutableSetOf<String>()
+    private var selectionGeneration = 0L
     private var playbackProgressJob: Job? = null
     private var trackLoadGeneration = 0L
     private val readyReported = mutableSetOf<String>()
@@ -204,7 +207,6 @@ class NativePlaybackService : Service() {
                     token,
                     uri,
                 )
-                upsertTrack(track, "Added to queue")
                 _uiState.update {
                     it.copy(isUploading = false, message = "Uploaded ${track.name} to the queue. Current playback was left unchanged.")
                 }
@@ -318,7 +320,7 @@ class NativePlaybackService : Service() {
             "track-selected" -> {
                 val selected = _uiState.value.tracks.firstOrNull { it.track.id == event.trackId }?.track
                 if (selected != null) {
-                    downloadAndPrepare(selected)
+                    prepareSelectedTrack(selected)
                 } else {
                     _uiState.update { it.copy(message = "The selected track is no longer available.") }
                 }
@@ -417,8 +419,11 @@ class NativePlaybackService : Service() {
     }
 
     private fun queueTrackForPreload(track: NativeTrack) {
-        if (track.id == activeTrackId || readyReported.contains(track.id) || track.id == preloadingTrackId) return
+        if (track.id == activeTrackId || readyReported.contains(track.id) ||
+            preloadedTrackIds.contains(track.id) || track.id == preloadingTrackId
+        ) return
         preloadQueue[track.id] = track
+        preloadCompletions.getOrPut(track.id) { CompletableDeferred() }
         if (preloadJob?.isActive == true) return
 
         preloadJob = serviceScope.launch {
@@ -426,7 +431,12 @@ class NativePlaybackService : Service() {
                 val next = preloadQueue.entries.first()
                 preloadQueue.remove(next.key)
                 val queuedTrack = next.value
-                if (queuedTrack.id == activeTrackId || readyReported.contains(queuedTrack.id)) continue
+                if (queuedTrack.id == activeTrackId || readyReported.contains(queuedTrack.id) ||
+                    preloadedTrackIds.contains(queuedTrack.id)
+                ) {
+                    preloadCompletions.remove(queuedTrack.id)?.complete(Unit)
+                    continue
+                }
 
                 preloadingTrackId = queuedTrack.id
                 try {
@@ -436,7 +446,8 @@ class NativePlaybackService : Service() {
                         updateTrackStatus(queuedTrack.id, "Decoding…", false)
                         decodePreloadedTrack(queuedTrack, file)
                         if (queuedTrack.id != activeTrackId) {
-                            reportTrackReady(queuedTrack.id)
+                            preloadedTrackIds.add(queuedTrack.id)
+                            updateTrackStatus(queuedTrack.id, "Ready on this device", true)
                         }
                     }
                 } catch (cancelled: CancellationException) {
@@ -447,11 +458,36 @@ class NativePlaybackService : Service() {
                     }
                 } finally {
                     preloadingTrackId = null
+                    preloadCompletions.remove(queuedTrack.id)?.complete(Unit)
                     preloader.pause()
                     preloader.stop()
                     preloader.clearMediaItems()
                 }
             }
+        }
+    }
+
+    private fun prepareSelectedTrack(track: NativeTrack) {
+        selectionGeneration++
+        val generation = selectionGeneration
+        val completion = preloadCompletions[track.id]
+        if (completion == null || completion.isCompleted) {
+            downloadAndPrepare(track)
+            return
+        }
+
+        if (preloadingTrackId != track.id) {
+            val queued = preloadQueue.remove(track.id)
+            if (queued != null) {
+                val remaining = preloadQueue.toMap()
+                preloadQueue.clear()
+                preloadQueue[track.id] = queued
+                remaining.forEach { (id, item) -> preloadQueue[id] = item }
+            }
+        }
+        serviceScope.launch {
+            completion.await()
+            if (generation == selectionGeneration) downloadAndPrepare(track)
         }
     }
 
@@ -706,6 +742,10 @@ class NativePlaybackService : Service() {
         preloadJob?.cancel()
         preloadJob = null
         preloadQueue.clear()
+        preloadCompletions.values.forEach { it.cancel() }
+        preloadCompletions.clear()
+        preloadedTrackIds.clear()
+        selectionGeneration++
         preloadingTrackId = null
         playbackProgressJob?.cancel()
         playbackProgressJob = null
