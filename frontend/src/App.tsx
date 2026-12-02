@@ -85,12 +85,7 @@ function Header({ page, navigate }: { page: Page; navigate: (page: NavigablePage
         aria-label={menuOpen ? 'Close navigation menu' : 'Open navigation menu'}
         aria-expanded={menuOpen}
         aria-controls="primary-navigation-menu"
-        onClick={() => {
-          if (!menuOpen && page === 'home') {
-            window.scrollTo({ top: 0, behavior: 'smooth' });
-          }
-          setMenuOpen((open) => !open);
-        }}
+        onClick={() => setMenuOpen((open) => !open)}
       >
         <span />
         <span />
