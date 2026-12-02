@@ -1,3 +1,5 @@
+> **RETIRED LEGACY ANDROID RELEASE NOTE — 2 December 2026.** This note describes the retired Python/FastAPI + LiveKit Android stream. Any APK from this release is a historical artifact and is not supported by the current product. The active product is [Browser Studio](docs/Browser_Studio.md); the next planned client stream is [native Android and iOS](docs/future/Native_Android_iOS_Apps.md).
+
 # Sync In It Android Cloud Transport Testing Preview v0.9.0-preview.4
 
 **Release type:** Testing APK / engineering preview — not a stable release  
