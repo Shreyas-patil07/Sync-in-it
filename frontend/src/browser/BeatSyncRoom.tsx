@@ -882,13 +882,13 @@ export default function BeatSyncRoom() {
                   <input className="browser-text-input" maxLength={32} value={username} onChange={(event) => setUsername(event.target.value)} placeholder="Your device name" />
                 </div>
                 <div className="browser-room-role-grid">
-                  <button className="browser-role-card" disabled={busy} onClick={() => void createRoom()}>
+                  <button className="browser-role-card browser-role-primary" disabled={busy} onClick={() => void createRoom()}>
                     <span className="browser-role-number">01 / HOST</span><strong>Create a room</strong><small>Upload tracks and control the shared queue.</small>
                   </button>
                   <div className="browser-role-card browser-role-join">
                     <span className="browser-role-number">02 / SPEAKER</span><strong>Join a room</strong>
                     <input className="browser-text-input" maxLength={8} autoCapitalize="characters" value={joinCode} onChange={(event) => setJoinCode(event.target.value.toUpperCase().replace(/[^A-Z2-9]/g, ''))} placeholder="8-character code" />
-                    <button className="button button-secondary" disabled={busy} onClick={() => void joinRoom()}>Join room</button>
+                    <button className="button button-lite" disabled={busy} onClick={() => void joinRoom()}>Join room</button>
                   </div>
                 </div>
                 <div className="browser-room-section">
