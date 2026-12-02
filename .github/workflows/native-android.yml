@@ -42,52 +42,80 @@ jobs:
           path: mobile/android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 14
-      - name: Publish GitHub preview release
-        if: startsWith(github.ref, 'refs/heads/release/') || contains(github.event.head_commit.message, '[publish-native-android-preview]')
+
+      - name: Prepare permanent release signing key
+        if: ${{ github.event_name != 'pull_request' && (startsWith(github.ref, 'refs/heads/release/') || contains(github.event.head_commit.message, '[publish-native-android-preview]')) }}
         env:
-          GH_TOKEN: ${{ github.token }}
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
         run: |
           set -euo pipefail
+          test -n "$ANDROID_KEYSTORE_BASE64"
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/syncinit-release.jks"
+          test -s "$RUNNER_TEMP/syncinit-release.jks"
+
+      - name: Assemble signed release APK
+        if: ${{ github.event_name != 'pull_request' && (startsWith(github.ref, 'refs/heads/release/') || contains(github.event.head_commit.message, '[publish-native-android-preview]')) }}
+        working-directory: mobile/android
+        env:
+          ANDROID_KEYSTORE_PATH: ${{ runner.temp }}/syncinit-release.jks
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          test -n "$ANDROID_KEYSTORE_PASSWORD"
+          test -n "$ANDROID_KEY_ALIAS"
+          test -n "$ANDROID_KEY_PASSWORD"
+          gradle --no-daemon --stacktrace assembleRelease
+
+      - name: Publish GitHub preview release
+        if: ${{ github.event_name != 'pull_request' && (startsWith(github.ref, 'refs/heads/release/') || contains(github.event.head_commit.message, '[publish-native-android-preview]')) }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        working-directory: mobile/android
+        run: |
+          set -euo pipefail
+          VERSION_NAME="$(sed -nE 's/^[[:space:]]*versionName = "([^"]+)".*/\1/p' app/build.gradle.kts | head -n 1)"
+          VERSION_CODE="$(sed -nE 's/^[[:space:]]*versionCode = ([0-9]+).*/\1/p' app/build.gradle.kts | head -n 1)"
+          test -n "$VERSION_NAME"
+          test -n "$VERSION_CODE"
+
           if [[ "$GITHUB_REF" == refs/heads/release/* ]]; then
             TAG="${GITHUB_REF_NAME#release/}"
           else
-            TAG="native-android-v0.1.0-preview.1"
+            TAG="native-android-v${VERSION_NAME}"
           fi
-          VERSION="${TAG#native-android-v}"
-          VERSION="${TAG#native-android-v}"
+
+          APK="app/build/outputs/apk/release/app-release.apk"
+          test -s "$APK"
+          APK_SHA256="$(sha256sum "$APK" | cut -d ' ' -f 1)"
           NOTES_FILE="$RUNNER_TEMP/native-android-release-notes.md"
-          cat > "$NOTES_FILE" <<'EOF'
-          ## Native Android 0.2.2 Preview 1
+          cat > "$NOTES_FILE" <<EOF
+          <!-- syncinit-update:{"versionCode":${VERSION_CODE},"versionName":"${VERSION_NAME}","sha256":"${APK_SHA256}"} -->
 
-          This preview adds the branded, simplified Android interface and a redesigned room chat experience, building on the background playback and native shared-audio features.
+          ## Sync In It Native Android ${VERSION_NAME}
 
-          ### Included
-          - A started Android media foreground service owns the room WebSocket, ExoPlayer, scheduled commands and room state independently of the Activity.
-          - An ongoing room notification with an explicit End session action.
-          - Media3 WAKE_MODE_LOCAL while audio is actively playing or buffering.
-          - 20-second WebSocket ping interval to detect idle/stale signaling connections.
-          - Android 13+ notification permission request and battery-settings shortcut.
-          - Existing Native Protocol v1 Host/Speaker upload, download, readiness and scheduled play/pause flow.
-          - Website-matched Sync In It logo, typography, dark theme and accent treatment.
-          - Simplified user-facing room and playback screens; developer diagnostics removed from the primary UI.
-          - Minimal room chat bottom sheet with message composer, sender labels, timestamps, lazy message rendering and restored recent room messages.
+          - Permanently signed APK. Future releases signed with this key can install as in-place updates.
+          - In-app update check against official Sync In It Android preview releases.
+          - APK checksum verification before installation.
+          - Branded launch screen and launcher icon.
+          - Android's package installer handles the final installation and user approval.
 
-          ### Background behavior and limitations
-          - Dismissing the app from Recents does not stop the explicitly started service.
-          - Users should allow notifications and set Battery usage to Unrestricted. Xiaomi/Redmi devices may additionally require Autostart and No restrictions in Battery saver.
-          - Android cannot guarantee an app will never be force-stopped, killed by an OEM task manager, or disconnected from the network.
-          - Native Protocol v1 has no resumable session credentials. After process death or lost room connection, users must reopen and reconnect; an active Host room may be lost.
-          - Physical-device background endurance, battery use and acoustic synchronization still require testing.
+          ### First installation with this signing key
+          The previous preview APK used a temporary CI debug key. Uninstall that old preview once, then install this APK. Back up any local app data first; Android removes app-private data when uninstalling.
 
           ### Compatibility
           - Minimum Android: 8.0 (API 26).
-          - Build: debug APK; not production-signed.
-          - Maximum encoded audio file size: 40 MiB.
+          - Package: com.syncinit.mobile
+          - APK is signed with the repository's permanent Android release key.
           EOF
-          gh release create "$TAG" \
-            "app/build/outputs/apk/debug/app-debug.apk" \
-            --target "$GITHUB_SHA" \
-            --title "Sync In It Native Android $VERSION" \
-            --notes-file "$NOTES_FILE" \
-            --prerelease
 
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$APK" --clobber
+            gh release edit "$TAG" --title "Sync In It Native Android ${VERSION_NAME}" --notes-file "$NOTES_FILE" --prerelease
+          else
+            gh release create "$TAG" "$APK" --target "$GITHUB_SHA" \
+              --title "Sync In It Native Android ${VERSION_NAME}" \
+              --notes-file "$NOTES_FILE" \
+              --prerelease
+          fi
