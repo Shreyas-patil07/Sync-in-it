@@ -115,7 +115,6 @@ function Workstreams({ navigate }: { navigate: (page: NavigablePage) => void }) 
       </div>
       <div className="milestone-grid">
         <article className="milestone-card" data-reveal>
-          <span>NOW</span>
           <div>
             <h3>Lite</h3>
             <b>Available now</b>
@@ -124,7 +123,6 @@ function Workstreams({ navigate }: { navigate: (page: NavigablePage) => void }) 
           </div>
         </article>
         <article className="milestone-card" data-reveal>
-          <span>NEXT</span>
           <div>
             <h3>Native Android + iOS</h3>
             <b>Android in development · iOS planned</b>
