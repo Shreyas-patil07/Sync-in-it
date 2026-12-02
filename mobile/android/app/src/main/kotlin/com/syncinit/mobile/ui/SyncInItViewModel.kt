@@ -40,6 +40,8 @@ data class SyncInItUiState(
     val isUploading: Boolean = false,
     val isPlaying: Boolean = false,
     val playbackMessage: String = "No audio loaded.",
+    val playbackPositionMs: Long = 0L,
+    val playbackDurationMs: Long = 0L,
     val clockRttMs: Double? = null,
     val clockOffsetMs: Double? = null,
 )
@@ -141,6 +143,14 @@ class SyncInItViewModel(application: Application) : AndroidViewModel(application
 
     fun pause() {
         playbackService?.pause() ?: setServiceUnavailableMessage()
+    }
+
+    fun seekBy(seconds: Long) {
+        playbackService?.seekBy(seconds) ?: setServiceUnavailableMessage()
+    }
+
+    fun skipTrack(direction: Int) {
+        playbackService?.skipTrack(direction) ?: setServiceUnavailableMessage()
     }
 
     fun sendChatMessage(message: String): Boolean =
