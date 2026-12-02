@@ -145,6 +145,10 @@ class SyncInItViewModel(application: Application) : AndroidViewModel(application
         playbackService?.pause() ?: setServiceUnavailableMessage()
     }
 
+    fun seekTo(positionMs: Long) {
+        playbackService?.seekTo(positionMs) ?: setServiceUnavailableMessage()
+    }
+
     fun seekBy(seconds: Long) {
         playbackService?.seekBy(seconds) ?: setServiceUnavailableMessage()
     }
