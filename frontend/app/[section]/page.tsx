@@ -47,6 +47,12 @@ export async function generateMetadata({
       title: page.title + " | " + SITE_NAME,
       description: page.description,
       url: page.canonical,
+      images: [{
+        url: "/opengraph-image",
+        width: 1200,
+        height: 630,
+        alt: page.title + " — Sync In It",
+      }],
     },
   };
 }
