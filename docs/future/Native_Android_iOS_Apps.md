@@ -94,6 +94,28 @@ The server emits events including `connected`, `room-created`, `room-joined`, `l
 
 Messages are JSON and can carry a `requestId` for correlating responses. There is currently no negotiated protocol version or capability handshake. The exact payload shapes must be captured in shared fixtures before native implementation; this list alone is not a complete schema.
 
+
+### Native v1 WebSocket entry point
+
+The signaling service now exposes a dedicated native transport entry point:
+
+- Browser clients continue to use `/signal` with the existing exact `ALLOWED_ORIGINS` validation.
+- Native Android/iOS clients use `/signal/native/v1`. This endpoint accepts a connection only when the HTTP upgrade has no `Origin` header; browser WebSocket clients cannot suppress their browser-generated Origin.
+- Before any room command, the native client must send:
+  ```json
+  {
+    "type": "hello",
+    "protocolVersion": 1,
+    "platform": "android",
+    "appVersion": "0.1.0",
+    "requestId": "hello-1"
+  }
+  ```
+- The server replies with `hello-ack`, including protocol version, assigned peer ID, server epoch time, supported core capabilities and operational limits. An unsupported version or platform is rejected.
+- Protocol v1 currently advertises `rooms`, `shared-audio`, `scheduled-playback`, `ntp-clock` and `chat`.
+
+This is transport/version negotiation, **not app authentication**. The platform string and app version are client-supplied metadata. Room access still uses the invite code and the Host upload token; do not treat the handshake as proof that a client is an official app. The full message payload schema and cross-platform test fixtures must be frozen before native playback implementation.
+
 ### HTTP media operations
 
 - `GET /active-rooms`: lists active public room metadata.
