@@ -846,3 +846,20 @@
   .bs-search .browser-text-input { flex-basis: 100%; }
   .bs-search > .button { width: 100%; }
 }
+
+/* Give the Lite hero's primary room actions the same white emphasis as Download. */
+.browser-role-primary {
+  color: #101426;
+  border-color: rgba(255,255,255,.94);
+  background: #f4f5ff;
+  box-shadow: 0 9px 28px rgba(255,255,255,.12);
+}
+.browser-role-primary .browser-role-number { color: #59617a; }
+.browser-role-primary strong { color: #101426; }
+.browser-role-primary small { color: #59617a; }
+.browser-role-primary:hover:not(:disabled) {
+  border-color: #fff;
+  background: #fff;
+  box-shadow: 0 12px 30px rgba(255,255,255,.2);
+}
+.browser-role-primary:disabled { cursor: not-allowed; opacity: .68; }
