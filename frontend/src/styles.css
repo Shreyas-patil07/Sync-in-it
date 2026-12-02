@@ -142,14 +142,14 @@ p { text-wrap: pretty; }
 .nav-menu > .nav-source:hover { color: #05040c; filter: brightness(1.08); }
 .nav-menu > .nav-browser {
   color: #101426;
-  border: 1px solid rgba(255,255,255,.9);
-  background: #f4f5ff;
-  box-shadow: 0 5px 18px rgba(255,255,255,.12);
+  border: 1px solid rgba(255,255,255,.96);
+  background: linear-gradient(135deg,#fff 0%,#f1f2f5 52%,#d9dde5 100%);
+  box-shadow: 0 5px 18px rgba(224,229,239,.2), inset 0 1px rgba(255,255,255,.95);
 }
 .nav-menu > .nav-browser:hover {
   color: #080b16;
-  background: #fff;
-  box-shadow: 0 9px 24px rgba(255,255,255,.2);
+  background: linear-gradient(135deg,#fff 0%,#f8f9fb 52%,#e7eaf0 100%);
+  box-shadow: 0 9px 24px rgba(224,229,239,.28), inset 0 1px rgba(255,255,255,.98);
 }
 
 /* Split hero: tighter composition, no oversized spacer */
@@ -252,10 +252,16 @@ p { text-wrap: pretty; }
 .button-text { color: #c3cae0; background: transparent; padding-inline: 3px; }
 .button-text:hover { color: #fff; }
 .button-lite {
-  color: #101426; background: #f4f5ff; border-color: rgba(255,255,255,.9);
-  box-shadow: 0 9px 28px rgba(255,255,255,.12);
+  color: #101426;
+  background: linear-gradient(135deg,#fff 0%,#f1f2f5 52%,#d9dde5 100%);
+  border-color: rgba(255,255,255,.96);
+  box-shadow: 0 9px 28px rgba(224,229,239,.2), inset 0 1px rgba(255,255,255,.95);
 }
-.button-lite:hover { color: #080b16; background: #fff; box-shadow: 0 12px 30px rgba(255,255,255,.2); }
+.button-lite:hover {
+  color: #080b16;
+  background: linear-gradient(135deg,#fff 0%,#f8f9fb 52%,#e7eaf0 100%);
+  box-shadow: 0 12px 30px rgba(224,229,239,.28), inset 0 1px rgba(255,255,255,.98);
+}
 .arrow-symbol {
   width: 19px; height: 19px; flex: 0 0 19px; stroke: currentColor;
   stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round;
