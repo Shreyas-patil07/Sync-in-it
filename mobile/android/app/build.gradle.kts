@@ -1,6 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
+val releaseKeystorePath = providers.environmentVariable("ANDROID_KEYSTORE_PATH").orNull
+val releaseKeystorePassword = providers.environmentVariable("ANDROID_KEYSTORE_PASSWORD").orNull
+val releaseKeyAlias = providers.environmentVariable("ANDROID_KEY_ALIAS").orNull
+val releaseKeyPassword = providers.environmentVariable("ANDROID_KEY_PASSWORD").orNull
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -12,6 +17,15 @@ val mediaBaseUrl = providers.gradleProperty("syncInItMediaBaseUrl")
     .orElse("https://sync-in-it.onrender.com").get()
 
 android {
+    signingConfigs {
+        create("release") {
+            storeFile = releaseKeystorePath?.let { file(it) }
+            storePassword = releaseKeystorePassword
+            keyAlias = releaseKeyAlias
+            keyPassword = releaseKeyPassword
+        }
+    }
+
     namespace = "com.syncinit.mobile"
     compileSdk = 36
     defaultConfig {
@@ -22,6 +36,12 @@ android {
         versionName = "0.2.3-preview.1"
         buildConfigField("String", "SIGNALING_URL", "\"$signalingUrl\"")
         buildConfigField("String", "MEDIA_BASE_URL", "\"$mediaBaseUrl\"")
+    }
+    buildTypes {
+        getByName("release") {
+            isMinifyEnabled = false
+            signingConfig = signingConfigs.getByName("release")
+        }
     }
     buildFeatures { compose = true; buildConfig = true }
     compileOptions {
