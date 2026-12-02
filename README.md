@@ -4,21 +4,21 @@
   <img src="frontend/public/images/sync_in_it.png" alt="Sync In It logo" width="260" />
 </p>
 
-> A multi-device listening experience. Browser Studio is the current product; native Android and iOS apps are the next development stream.
+> A multi-device listening experience. Lite is the current product; native Android and iOS apps are the next development stream.
 
 **Website:** https://syncmp3.vercel.app  
-**Browser Studio:** https://syncmp3.vercel.app/browser  
+**Lite:** https://syncmp3.vercel.app/browser  
 **Repository:** https://github.com/Shreyas-patil07/Sync-in-it
 
 ## Product direction
 
 | Stream | Status | Scope |
 |---|---|---|
-| **Browser Studio** | **Current primary product** | BeatSync-based browser rooms, shared audio queue, per-device decoding, clock probing, scheduled playback, chat and room controls |
+| **Lite (formerly Browser Studio)** | **Current primary product** | BeatSync-based browser rooms, shared audio queue, per-device decoding, clock probing, scheduled playback, chat and room controls |
 | **Native Android + iOS** | **Next primary development stream** | Kotlin + Jetpack Compose and Swift + SwiftUI, using native audio, scheduling, networking, storage and QR APIs |
 | Python/FastAPI + LiveKit Android cloud system | **Retired** | Removed from the active product and deployment path |
 
-The native application direction is documented in [Native Android and iOS Apps](docs/future/Native_Android_iOS_Apps.md). It is a planned stream, not an implemented app. Its backend/protocol integration with Browser Studio remains an architecture decision; do not assume the current Browser Studio server is already a mobile API.
+The native application direction is documented in [Native Android and iOS Apps](docs/future/Native_Android_iOS_Apps.md). It is a planned stream, not an implemented app. Its backend/protocol integration with Lite remains an architecture decision; do not assume the current Lite server is already a mobile API.
 
 ## Current architecture
 
@@ -28,7 +28,7 @@ The native application direction is documented in [Native Android and iOS Apps](
 - **Audio plane:** the Host uploads the selected audio once; each browser client downloads and decodes the same source locally, then schedules local Web Audio playback using the room clock model.
 - **Deployment:** Vercel serves the frontend; Render runs the Node room service.
 
-The active service does **not** expose the retired FastAPI session API or LiveKit media ingress. No LiveKit credentials are required by the current Browser Studio service.
+The active service does **not** expose the retired FastAPI session API or LiveKit media ingress. No LiveKit credentials are required by the current Lite service.
 
 ## Run and test
 
@@ -44,7 +44,7 @@ npm ci
 npm run build
 ```
 
-For local Browser Studio development, run the room service on port 8787 and set the frontend environment variable:
+For local Lite development, run the room service on port 8787 and set the frontend environment variable:
 
 ```bash
 VITE_SIGNALING_URL=ws://localhost:8787/signal
@@ -59,7 +59,7 @@ VITE_SIGNALING_URL=ws://localhost:8787/signal
 
 ## Repository map
 
-- `frontend/` — active website and Browser Studio UI.
+- `frontend/` — active website and Lite UI.
 - `browser-signaling/` — active Node.js room/signaling and media service.
 - `docs/Browser_Studio.md` — current architecture, deployment and validation notes.
 - `docs/future/Native_Android_iOS_Apps.md` — next mobile development stream.
@@ -69,7 +69,7 @@ VITE_SIGNALING_URL=ws://localhost:8787/signal
 ## Project records
 
 - [Current product direction](docs/00_Project_Direction.md)
-- [Browser Studio architecture and deployment](docs/Browser_Studio.md)
+- [Lite architecture and deployment](docs/Lite.md)
 - [Native Android and iOS app direction](docs/future/Native_Android_iOS_Apps.md)
 - [Archived Android/LiveKit implementation notes](docs/11_Current_Implementation_Status.md)
 - [Historical test results](docs/Test_Results.md)
