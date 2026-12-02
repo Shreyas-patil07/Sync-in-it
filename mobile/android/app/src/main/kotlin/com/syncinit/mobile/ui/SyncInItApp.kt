@@ -69,6 +69,8 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -674,7 +676,7 @@ private fun RoomChatSheet(
                 Box(
                     modifier = Modifier
                         .clip(RoundedCornerShape(13.dp))
-                        .background(if (draft.isNotBlank()) BrandBrush else PanelRaised)
+                        .background(if (draft.isNotBlank()) BrandBrush else Brush.linearGradient(listOf(PanelRaised, PanelRaised)))
                         .clickable(enabled = draft.isNotBlank()) {
                             if (onSend(draft)) draft = ""
                         }
