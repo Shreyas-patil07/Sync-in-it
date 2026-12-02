@@ -893,7 +893,7 @@ export default function BeatSyncRoom() {
         <div className="browser-room-heading">
           <div>
             <h1>One source.<br /><span className="heading-gradient">One shared timeline.</span></h1>
-            <p>Sync In It Browser Studio now follows the BeatSync shared-source model: each device downloads and decodes the same track, locks to the room clock and schedules local Web Audio playback.</p>
+            <p>Sync In It Lite now follows the BeatSync shared-source model: each device downloads and decodes the same track, locks to the room clock and schedules local Web Audio playback.</p>
           </div>
           <span className="browser-protocol-tag">NTP CLOCK · WEB AUDIO · BUFFERED PLAYBACK</span>
         </div>
