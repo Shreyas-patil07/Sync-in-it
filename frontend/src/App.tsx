@@ -126,7 +126,7 @@ function Workstreams({ navigate }: { navigate: (page: NavigablePage) => void }) 
             <h3>Browser Studio</h3>
             <b>Current primary stream</b>
             <p>React + TypeScript frontend, Node.js BeatSync room service, shared audio uploads and browser-side scheduled playback.</p>
-            <button className="inline-link" onClick={() => navigate('browser')}>Launch Browser Studio <Arrow /></button>
+            <a className="inline-link" href="/browser" onClick={(event) => { event.preventDefault(); navigate('browser'); }}>Launch Browser Studio <Arrow /></a>
           </div>
         </article>
         <article className="milestone-card" data-reveal>
