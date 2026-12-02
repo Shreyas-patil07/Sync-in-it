@@ -50,14 +50,53 @@ function Brand({ compact = false }: { compact?: boolean }) {
 }
 
 function Header({ page, navigate }: { page: Page; navigate: (page: NavigablePage) => void }) {
+  const [menuOpen, setMenuOpen] = useState(false);
+
+  useEffect(() => {
+    if (!menuOpen) return;
+
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setMenuOpen(false);
+    };
+    const closeOnOutsideClick = (event: PointerEvent) => {
+      const navigation = document.getElementById('primary-navigation');
+      if (navigation && event.target instanceof Node && !navigation.contains(event.target)) {
+        setMenuOpen(false);
+      }
+    };
+
+    window.addEventListener('keydown', closeOnEscape);
+    document.addEventListener('pointerdown', closeOnOutsideClick);
+    return () => {
+      window.removeEventListener('keydown', closeOnEscape);
+      document.removeEventListener('pointerdown', closeOnOutsideClick);
+    };
+  }, [menuOpen]);
+
+  const closeMenu = () => setMenuOpen(false);
+
   return <>
     <a className="skip-link" href="#main-content">Skip to content</a>
     <header className="site-header"><div className="brand-island"><Brand compact /></div></header>
-    <nav id="primary-navigation" className="nav-links action-island" aria-label="Primary navigation">
-      <a href="/" onClick={(event) => { event.preventDefault(); navigate('home'); }} aria-current={page === 'home' ? 'page' : undefined}>Overview</a>
-      <a className="nav-browser" href="/lite" onClick={(event) => { event.preventDefault(); navigate('lite'); }} aria-current={page === 'lite' ? 'page' : undefined}>Lite</a>
-      <a className="nav-source" href={MOBILE_DOC} target="_blank" rel="noreferrer">Native apps <span aria-hidden="true">↗</span></a>
-      <a className="nav-source" href={REPO} target="_blank" rel="noreferrer">GitHub <span aria-hidden="true">↗</span></a>
+    <nav id="primary-navigation" className={`nav-links action-island${menuOpen ? ' is-open' : ''}`} aria-label="Primary navigation">
+      <button
+        className="nav-toggle"
+        type="button"
+        aria-label={menuOpen ? 'Close navigation menu' : 'Open navigation menu'}
+        aria-expanded={menuOpen}
+        aria-controls="primary-navigation-menu"
+        onClick={() => setMenuOpen((open) => !open)}
+      >
+        <span />
+        <span />
+        <span />
+      </button>
+      <div id="primary-navigation-menu" className="nav-menu">
+        <a href="/" onClick={(event) => { event.preventDefault(); closeMenu(); navigate('home'); }} aria-current={page === 'home' ? 'page' : undefined}>Overview</a>
+        <a className="nav-browser" href="/lite" onClick={(event) => { event.preventDefault(); closeMenu(); navigate('lite'); }} aria-current={page === 'lite' ? 'page' : undefined}>Lite</a>
+        <a className="nav-source" href={MOBILE_DOC} target="_blank" rel="noreferrer" onClick={closeMenu}>Native apps <span aria-hidden="true">↗</span></a>
+        <a className="nav-source" href={REPO} target="_blank" rel="noreferrer" onClick={closeMenu}>GitHub <span aria-hidden="true">↗</span></a>
+      </div>
     </nav>
   </>;
 }
