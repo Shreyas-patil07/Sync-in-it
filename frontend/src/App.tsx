@@ -40,7 +40,11 @@ function usePage(): [Page, (page: NavigablePage) => void] {
 }
 
 function Arrow({ diagonal = false }: { diagonal?: boolean }) {
-  return <span className="arrow-symbol" aria-hidden="true">{diagonal ? '↗' : '→'}</span>;
+  return <svg className={diagonal ? "arrow-symbol arrow-diagonal" : "arrow-symbol"} aria-hidden="true" viewBox="0 0 20 20" fill="none">
+    {diagonal
+      ? <><path d="M5 15 15 5M6 5h9v9" /></>
+      : <><path d="M3.5 10h12M10.5 5l5 5-5 5" /></>}
+  </svg>;
 }
 
 function Brand({ compact = false }: { compact?: boolean }) {
@@ -113,7 +117,7 @@ function Hero({ navigate }: { navigate: (page: NavigablePage) => void }) {
         <p className="hero-lede">Start a room, upload a track and invite others to listen. Each device downloads and plays the track locally, with controls for the Host and Speakers.</p>
         <div className="hero-actions">
           <a className="button button-primary" href={ANDROID_DOWNLOAD}>Download <span aria-hidden="true">↓</span></a>
-          <button className="button button-secondary" onClick={() => navigate('lite')}>Open Lite <Arrow /></button>
+          <button className="button button-lite" onClick={() => navigate('lite')}>Open Lite <Arrow /></button>
         </div>
       </div>
     </div>
@@ -240,7 +244,7 @@ function LegacyPage({ navigate }: { navigate: (page: NavigablePage) => void }) {
       <div className="download-warning"><b>Current Android release</b><p>Download Sync In It v0.3 for Android 8.0 and newer. The iOS app is in development.</p></div>
       <div className="hero-actions">
         <a className="button button-primary" href={ANDROID_DOWNLOAD}>Download Android <span aria-hidden="true">↓</span></a>
-        <button className="button button-secondary" onClick={() => navigate('lite')}>Open Lite <Arrow /></button>
+        <button className="button button-lite" onClick={() => navigate('lite')}>Open Lite <Arrow /></button>
       </div>
     </section>
   </main>;
