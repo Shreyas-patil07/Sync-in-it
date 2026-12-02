@@ -20,7 +20,7 @@ class ServerClockEstimatorTest {
 
     @Test
     fun rejectsUnusableRoundTripSamples() {
-        assertNull(ServerClockEstimator.estimate(1_000, 1_100, 1_101, 1_050))
+        assertNull(ServerClockEstimator.estimate(1_000, 1_010, 1_011, 950))
         assertNull(ServerClockEstimator.estimate(1_000, 1_600, 1_601, 1_700))
     }
 }
