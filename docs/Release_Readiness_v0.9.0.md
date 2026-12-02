@@ -1,4 +1,4 @@
-> **ARCHIVED / CANCELLED — 2 December 2026.** This checklist applied to the retired Android Python/FastAPI + LiveKit product path. That architecture has been removed from the active deployment and its build/release workflows have been retired. Do not use this document to assess current releases. The current product is [Browser Studio](Browser_Studio.md); the next planned stream is [native Android and iOS](future/Native_Android_iOS_Apps.md).  
+> **ARCHIVED / CANCELLED — 2 December 2026.** This checklist applied to the retired Android Python/FastAPI + LiveKit product path. That architecture has been removed from the active deployment and its build/release workflows have been retired. Do not use this document to assess current releases. The current product is [Lite](Lite.md); the next planned stream is [native Android and iOS](future/Native_Android_iOS_Apps.md).  
 > See [ADR-033](ADR/Architecture_Decisions.md#adr-033--browser-studio-is-the-active-product-native-clients-are-the-next-stream).
 
 # v0.9.0 Stable Release Readiness
