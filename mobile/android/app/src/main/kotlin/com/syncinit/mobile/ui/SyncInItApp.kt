@@ -289,7 +289,7 @@ fun SyncInItApp(viewModel: SyncInItViewModel = viewModel()) {
                             val scale = 1f - (0.16f * introProgress)
                             scaleX = scale
                             scaleY = scale
-                            alpha = 1f - introProgress
+                            alpha = 1f - ((introProgress - 0.78f) / 0.22f).coerceIn(0f, 1f)
                         },
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
