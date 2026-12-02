@@ -23,7 +23,7 @@ The mobile roadmap is in [Native Android and iOS Apps](docs/future/Native_Androi
 
 ## Current architecture
 
-- **Browser frontend:** React, TypeScript and Vite. Lite is served at /lite; /browser permanently redirects there.
+- **Browser frontend:** Next.js 15 App Router, React 19, TypeScript and Tailwind CSS 4. Public pages are statically generated; the Lite room runs in an isolated client component. /browser permanently redirects to /lite.
 - **Room service:** Node.js in browser-signaling/, deployed to Render at https://sync-in-it.onrender.com.
 - **Browser WebSocket:** wss://sync-in-it.onrender.com/signal.
 - **Native WebSocket:** wss://sync-in-it.onrender.com/signal/native/v1, with protocol v1 negotiation.
@@ -37,7 +37,7 @@ The active service does **not** expose the retired FastAPI session API or LiveKi
 Requirements for Lite: Node.js 22+ and npm.
 
     cd browser-signaling
-    npm install
+    npm ci
     npm test
 
     cd ../frontend
