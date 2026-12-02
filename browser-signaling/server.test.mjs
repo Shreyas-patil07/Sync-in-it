@@ -154,6 +154,104 @@ test('native endpoint requires protocol v1 negotiation before room commands', as
   assert.equal(typeof created.hostToken, 'string');
 });
 
+test('native endpoint rejects unsupported protocol versions and platforms', async (t) => {
+  for (const hello of [
+    { protocolVersion: 2, platform: 'android', appVersion: '0.1.0' },
+    { protocolVersion: 1, platform: 'web', appVersion: '0.1.0' },
+    { protocolVersion: 1, platform: 'ios', appVersion: '' },
+  ]) {
+    const native = await connectNative();
+    t.after(async () => close(native));
+    send(native, { type: 'hello', requestId: 'invalid-hello', ...hello });
+    const rejected = await nextMessage(native, 'error', (message) =>
+      message.code === 'protocol_version_unsupported');
+    assert.equal(rejected.requestId, 'invalid-hello');
+    assert.deepEqual(rejected.supportedVersions, [1]);
+    await Promise.race([once(native.socket, 'close'), delay(1_000)]);
+    assert.equal(native.socket.readyState, WebSocket.CLOSED);
+  }
+});
+
+test('native Android Host and iOS Speaker complete the v1 shared-audio path', async (t) => {
+  const host = await connectNative();
+  const speaker = await connectNative();
+  t.after(async () => Promise.all([close(host), close(speaker)]));
+
+  send(host, {
+    type: 'hello',
+    requestId: 'host-hello',
+    protocolVersion: 1,
+    platform: 'android',
+    appVersion: '0.1.0',
+  });
+  const hostHello = await nextMessage(host, 'hello-ack');
+  assert.equal(hostHello.platform, 'android');
+
+  send(speaker, {
+    type: 'hello',
+    requestId: 'speaker-hello',
+    protocolVersion: 1,
+    platform: 'ios',
+    appVersion: '0.1.0',
+  });
+  const speakerHello = await nextMessage(speaker, 'hello-ack');
+  assert.equal(speakerHello.platform, 'ios');
+
+  send(host, { type: 'create-room', requestId: 'native-create', username: 'Android Host' });
+  const created = await nextMessage(host, 'room-created');
+  send(speaker, {
+    type: 'join-room',
+    requestId: 'native-join',
+    roomCode: created.snapshot.roomCode,
+    username: 'iOS Speaker',
+  });
+  const joined = await nextMessage(speaker, 'room-joined');
+  assert.equal(joined.snapshot.roomCode, created.snapshot.roomCode);
+  await nextMessage(host, 'peer-joined');
+
+  const bytes = Buffer.from('RIFF-NATIVE-V1-TEST');
+  const uploaded = await fetch(baseUrl + '/upload/' + created.snapshot.roomCode, {
+    method: 'POST',
+    headers: {
+      authorization: 'Bearer ' + created.hostToken,
+      'content-type': 'audio/wav',
+      'x-file-name': encodeURIComponent('native-test.wav'),
+    },
+    body: bytes,
+  });
+  assert.equal(uploaded.status, 201);
+  const { track } = await uploaded.json();
+  await nextMessage(speaker, 'track-added', (message) => message.track?.id === track.id);
+
+  const downloaded = await fetch(track.url);
+  assert.equal(downloaded.status, 200);
+  assert.deepEqual(Buffer.from(await downloaded.arrayBuffer()), bytes);
+
+  send(host, { type: 'track-ready', trackId: track.id });
+  send(speaker, { type: 'track-ready', trackId: track.id });
+  const ready = (message) => message.trackId === track.id &&
+    message.peers?.length === 2 &&
+    message.peers.every((peer) => peer.readyTrackIds.includes(track.id));
+  await Promise.all([
+    nextMessage(host, 'track-readiness', ready),
+    nextMessage(speaker, 'track-readiness', ready),
+  ]);
+
+  send(host, {
+    type: 'play-request',
+    requestId: 'native-play',
+    trackId: track.id,
+    trackPositionSeconds: 0,
+  });
+  const [hostScheduled, speakerScheduled, hostAck] = await Promise.all([
+    nextMessage(host, 'schedule-play', (message) => message.trackId === track.id),
+    nextMessage(speaker, 'schedule-play', (message) => message.trackId === track.id),
+    nextMessage(host, 'play-scheduled', (message) => message.requestId === 'native-play'),
+  ]);
+  assert.equal(hostScheduled.serverTimeToExecute, speakerScheduled.serverTimeToExecute);
+  assert.equal(hostAck.serverTimeToExecute, speakerScheduled.serverTimeToExecute);
+});
+
 test('native endpoint rejects browser-origin connections', async () => {
   const socket = await connectNative(origin).catch((error) => ({ error }));
   assert.ok(socket.error || socket.socket.readyState === WebSocket.CLOSED);
