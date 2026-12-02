@@ -1,4 +1,13 @@
-# Current Implementation Status — Sync In It
+> **ARCHIVED DOCUMENT — NOT CURRENT PRODUCT STATUS (2 December 2026).**  
+> This file records the retired Android LAN and Python/FastAPI + LiveKit implementation. It is retained only as historical engineering evidence. It does not describe the active product, current backend, deployment, CI or next mobile implementation.  
+>  
+> **Current primary stream:** [Browser Studio](Browser_Studio.md), using the Node.js service in `browser-signaling/`.  
+> **Next primary stream:** [Native Android and iOS apps](future/Native_Android_iOS_Apps.md).  
+> **Retired:** the Android/LiveKit client and Python/FastAPI session/media backend. The old API is not served by the primary Render service.  
+>  
+> See [Current Product Direction](00_Project_Direction.md) for the canonical workstream decision.
+>
+# Historical Implementation Status — Retired Android/LiveKit Stream — Sync In It
 
 **Status date:** 12 November 2026  
 **Main branch commit:** `9f46f905ada3fe654aeec1053c1e620034e63d67`  
