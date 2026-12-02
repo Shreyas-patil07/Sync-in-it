@@ -140,6 +140,17 @@ p { text-wrap: pretty; }
   box-shadow: 0 5px 18px rgba(91,78,209,.2);
 }
 .nav-menu > .nav-source:hover { color: #05040c; filter: brightness(1.08); }
+.nav-menu > .nav-browser {
+  color: #101426;
+  border: 1px solid rgba(255,255,255,.9);
+  background: #f4f5ff;
+  box-shadow: 0 5px 18px rgba(255,255,255,.12);
+}
+.nav-menu > .nav-browser:hover {
+  color: #080b16;
+  background: #fff;
+  box-shadow: 0 9px 24px rgba(255,255,255,.2);
+}
 
 /* Split hero: tighter composition, no oversized spacer */
 .hero {
