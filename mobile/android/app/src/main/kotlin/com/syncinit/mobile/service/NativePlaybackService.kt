@@ -35,6 +35,7 @@ import com.syncinit.mobile.protocol.NativeTrack
 import com.syncinit.mobile.ui.NativeTrackUi
 import com.syncinit.mobile.ui.SyncInItUiState
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -46,6 +47,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeout
 import kotlin.math.max
 import kotlin.math.roundToLong
 
@@ -65,12 +67,17 @@ class NativePlaybackService : Service() {
     private lateinit var signaling: NativeSignalingClient
     private lateinit var mediaTransfer: MediaTransferClient
     private lateinit var player: ExoPlayer
+    private lateinit var preloader: ExoPlayer
     private var hostToken: String? = null
     private var activeTrackId: String? = null
     private var serverClockOffsetMs: Double? = null
     private var bestClockRttMs = Double.POSITIVE_INFINITY
     private var clockProbeJob: Job? = null
     private var activeDownloadJob: Job? = null
+    private var preloadJob: Job? = null
+    private var preloadingTrackId: String? = null
+    private val preloadQueue = linkedMapOf<String, NativeTrack>()
+    private var playbackProgressJob: Job? = null
     private var trackLoadGeneration = 0L
     private val readyReported = mutableSetOf<String>()
     private var foregroundStarted = false
@@ -92,6 +99,9 @@ class NativePlaybackService : Service() {
                     true,
                 )
             }
+        preloader = ExoPlayer.Builder(this)
+            .build()
+            .apply { volume = 0f }
 
         serviceScope.launch {
             signaling.connectionState.collect { connection ->
@@ -103,6 +113,7 @@ class NativePlaybackService : Service() {
 
         player.addListener(object : Player.Listener {
             override fun onPlaybackStateChanged(playbackState: Int) {
+                refreshPlaybackProgress()
                 when (playbackState) {
                     Player.STATE_READY -> reportLocalReady()
                     Player.STATE_BUFFERING -> _uiState.update {
@@ -116,6 +127,7 @@ class NativePlaybackService : Service() {
             }
 
             override fun onIsPlayingChanged(isPlaying: Boolean) {
+                trackPlaybackProgress(isPlaying)
                 _uiState.update {
                     it.copy(
                         isPlaying = isPlaying,
@@ -274,6 +286,7 @@ class NativePlaybackService : Service() {
                     )
                 }
                 startClockSync()
+                initializeRoomTracks(event)
             }
             "room-joined" -> {
                 hostToken = null
@@ -283,15 +296,16 @@ class NativePlaybackService : Service() {
                         role = "Speaker",
                         tracks = event.tracks.map { track -> NativeTrackUi(track) },
                         chatMessages = event.chatMessages,
-                        message = if (event.tracks.isEmpty()) "Joined room. Waiting for a song." else "Joined room. Preparing the song…",
+                        message = if (event.tracks.isEmpty()) "Joined room. Waiting for a song." else "Joined room. Preparing the queue…",
                     )
                 }
                 startClockSync()
-                event.tracks.lastOrNull()?.let(::downloadAndPrepare)
+                initializeRoomTracks(event)
             }
             "track-added" -> event.track?.let { track ->
-                // Adding to the queue must never change the currently selected or playing track.
-                upsertTrack(track, "In queue")
+                // Download and decode each new queue item without disturbing the active player.
+                upsertTrack(track, "Preparing on this device…")
+                queueTrackForPreload(track)
             }
             "track-selected" -> {
                 val selected = _uiState.value.tracks.firstOrNull { it.track.id == event.trackId }?.track
@@ -385,7 +399,92 @@ class NativePlaybackService : Service() {
         }
     }
 
+    private fun initializeRoomTracks(event: NativeServerEvent) {
+        val selected = event.playbackTrackId?.let { id -> event.tracks.firstOrNull { it.id == id } }
+        if (selected != null) {
+            downloadAndPrepare(selected)
+        }
+        event.tracks.filterNot { it.id == selected?.id }.forEach(::queueTrackForPreload)
+    }
+
+    private fun queueTrackForPreload(track: NativeTrack) {
+        if (track.id == activeTrackId || readyReported.contains(track.id) || track.id == preloadingTrackId) return
+        preloadQueue[track.id] = track
+        if (preloadJob?.isActive == true) return
+
+        preloadJob = serviceScope.launch {
+            while (preloadQueue.isNotEmpty()) {
+                val next = preloadQueue.entries.first()
+                preloadQueue.remove(next.key)
+                val queuedTrack = next.value
+                if (queuedTrack.id == activeTrackId || readyReported.contains(queuedTrack.id)) continue
+
+                preloadingTrackId = queuedTrack.id
+                try {
+                    updateTrackStatus(queuedTrack.id, "Downloading…", false)
+                    val file = mediaTransfer.downloadTrack(this@NativePlaybackService, queuedTrack)
+                    if (queuedTrack.id != activeTrackId) {
+                        updateTrackStatus(queuedTrack.id, "Decoding…", false)
+                        decodePreloadedTrack(queuedTrack, file)
+                        if (queuedTrack.id != activeTrackId) {
+                            reportTrackReady(queuedTrack.id)
+                        }
+                    }
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (error: Throwable) {
+                    if (queuedTrack.id != activeTrackId) {
+                        updateTrackStatus(queuedTrack.id, "Preparation failed", false)
+                    }
+                } finally {
+                    preloadingTrackId = null
+                    preloader.pause()
+                    preloader.stop()
+                    preloader.clearMediaItems()
+                }
+            }
+        }
+    }
+
+    private suspend fun decodePreloadedTrack(track: NativeTrack, file: java.io.File) {
+        val prepared = CompletableDeferred<Unit>()
+        val listener = object : Player.Listener {
+            override fun onPlaybackStateChanged(playbackState: Int) {
+                if (playbackState == Player.STATE_READY) prepared.complete(Unit)
+            }
+
+            override fun onPlayerError(error: PlaybackException) {
+                prepared.completeExceptionally(error)
+            }
+        }
+        preloader.addListener(listener)
+        try {
+            preloader.pause()
+            preloader.stop()
+            preloader.clearMediaItems()
+            preloader.setMediaItem(
+                MediaItem.Builder()
+                    .setUri(Uri.fromFile(file))
+                    .setMediaMetadata(
+                        MediaMetadata.Builder()
+                            .setTitle(track.name)
+                            .setArtist("Sync In It queue")
+                            .build(),
+                    )
+                    .build(),
+            )
+            preloader.prepare()
+            withTimeout(45_000L) { prepared.await() }
+        } finally {
+            preloader.removeListener(listener)
+            preloader.pause()
+            preloader.stop()
+            preloader.clearMediaItems()
+        }
+    }
+
     private fun downloadAndPrepare(track: NativeTrack) {
+        preloadQueue.remove(track.id)
         activeDownloadJob?.cancel()
         val generation = ++trackLoadGeneration
         scheduler.removeCallbacksAndMessages(scheduleToken)
@@ -398,6 +497,8 @@ class NativePlaybackService : Service() {
             it.copy(
                 activeTrackId = track.id,
                 isPlaying = false,
+                playbackPositionMs = 0L,
+                playbackDurationMs = 0L,
                 playbackMessage = "Loading ${track.name}…",
                 message = "Preparing ${track.name} on this device…",
             )
@@ -439,6 +540,8 @@ class NativePlaybackService : Service() {
             it.copy(
                 activeTrackId = track.id,
                 isPlaying = false,
+                playbackPositionMs = 0L,
+                playbackDurationMs = 0L,
                 playbackMessage = "Preparing audio decoder…",
             )
         }
@@ -459,12 +562,71 @@ class NativePlaybackService : Service() {
         player.prepare()
     }
 
+    private fun reportTrackReady(trackId: String) {
+        if (readyReported.add(trackId)) signaling.reportTrackReady(trackId)
+        updateTrackStatus(trackId, "Ready on this device", true)
+    }
+
     private fun reportLocalReady() {
         val trackId = activeTrackId ?: return
-        if (!readyReported.add(trackId)) return
-        signaling.reportTrackReady(trackId)
-        updateTrackStatus(trackId, "Ready on this device", true)
+        reportTrackReady(trackId)
         _uiState.update { it.copy(playbackMessage = "Ready · waiting for the Host to start.") }
+    }
+
+    fun seekBy(seconds: Long) {
+        if (_uiState.value.role != "Host") return
+        val trackId = activeTrackId ?: return
+        val duration = player.duration
+        val proposed = player.currentPosition + seconds * 1000L
+        val position = if (duration > 0L && duration != C.TIME_UNSET) proposed.coerceIn(0L, duration)
+            else proposed.coerceAtLeast(0L)
+        seekTo(trackId, position)
+    }
+
+    fun seekTo(positionMs: Long) {
+        if (_uiState.value.role != "Host") return
+        val trackId = activeTrackId ?: return
+        seekTo(trackId, positionMs)
+    }
+
+    private fun seekTo(trackId: String, positionMs: Long) {
+        val duration = player.duration
+        val maximum = if (duration > 0L && duration != C.TIME_UNSET) duration else Long.MAX_VALUE
+        val safePosition = positionMs.coerceIn(0L, maximum)
+        if (signaling.requestSeek(trackId, safePosition / 1000.0)) {
+            _uiState.update { it.copy(message = "Synchronizing playback position…") }
+        }
+    }
+
+    fun skipTrack(direction: Int) {
+        if (_uiState.value.role != "Host" || direction == 0) return
+        val tracks = _uiState.value.tracks
+        val currentIndex = tracks.indexOfFirst { it.track.id == activeTrackId }
+        if (currentIndex < 0) return
+        val target = tracks.getOrNull(currentIndex + direction.sign) ?: return
+        selectTrack(target.track.id)
+    }
+
+    private fun refreshPlaybackProgress() {
+        if (!::player.isInitialized) return
+        val duration = player.duration.takeIf { it > 0L && it != C.TIME_UNSET } ?: 0L
+        val position = player.currentPosition.coerceAtLeast(0L)
+        _uiState.update { it.copy(playbackPositionMs = position, playbackDurationMs = duration) }
+    }
+
+    private fun trackPlaybackProgress(isPlaying: Boolean) {
+        playbackProgressJob?.cancel()
+        if (isPlaying) {
+            playbackProgressJob = serviceScope.launch {
+                while (player.isPlaying) {
+                    refreshPlaybackProgress()
+                    delay(250L)
+                }
+                refreshPlaybackProgress()
+            }
+        } else {
+            refreshPlaybackProgress()
+        }
     }
 
     private fun schedulePlay(event: NativeServerEvent) {
@@ -486,6 +648,7 @@ class NativePlaybackService : Service() {
             if (activeTrackId == trackId && player.playbackState == Player.STATE_READY) {
                 player.seekTo(positionMs)
                 player.play()
+                refreshPlaybackProgress()
                 _uiState.update { it.copy(message = "Synchronized play command executed.") }
             }
         }, scheduleToken, SystemClock.uptimeMillis() + delayMs)
@@ -505,6 +668,7 @@ class NativePlaybackService : Service() {
         scheduler.postAtTime({
             player.pause()
             player.seekTo(positionMs)
+            refreshPlaybackProgress()
             _uiState.update { it.copy(message = "Synchronized pause command executed.") }
         }, scheduleToken, SystemClock.uptimeMillis() + delayMs)
     }
@@ -529,6 +693,14 @@ class NativePlaybackService : Service() {
     private fun clearRoomState() {
         activeDownloadJob?.cancel()
         activeDownloadJob = null
+        preloadJob?.cancel()
+        preloadJob = null
+        preloadQueue.clear()
+        preloadingTrackId = null
+        playbackProgressJob?.cancel()
+        playbackProgressJob = null
+        preloader.stop()
+        preloader.clearMediaItems()
         trackLoadGeneration++
         clockProbeJob?.cancel()
         scheduler.removeCallbacksAndMessages(scheduleToken)
@@ -549,6 +721,8 @@ class NativePlaybackService : Service() {
                 isUploading = false,
                 isPlaying = false,
                 playbackMessage = "No audio loaded.",
+                playbackPositionMs = 0L,
+                playbackDurationMs = 0L,
                 clockRttMs = null,
                 clockOffsetMs = null,
             )
@@ -647,6 +821,7 @@ class NativePlaybackService : Service() {
         scheduler.removeCallbacksAndMessages(scheduleToken)
         serviceScope.cancel()
         if (::player.isInitialized) player.release()
+        if (::preloader.isInitialized) preloader.release()
         if (::signaling.isInitialized) signaling.disconnect()
         super.onDestroy()
     }
