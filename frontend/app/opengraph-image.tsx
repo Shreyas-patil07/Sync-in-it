@@ -28,7 +28,7 @@ export default function OpenGraphImage() {
           <div style={{ fontSize: 34, color: "#aeb4ba", letterSpacing: -1 }}>One source. Many listeners.</div>
         </div>
         <div style={{ display: "flex", justifyContent: "space-between", borderTop: "1px solid #3a3f43", paddingTop: 22, color: "#93999f", fontSize: 18 }}>
-          <span>Shared audio / Local playback</span><span>sync-in-it.vercel.app</span>
+          <span>Shared audio / Local playback</span><span>syncmp3.vercel.app</span>
         </div>
       </div>
     ),
