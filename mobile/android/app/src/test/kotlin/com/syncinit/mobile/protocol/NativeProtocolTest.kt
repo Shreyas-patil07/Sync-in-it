@@ -102,6 +102,27 @@ class NativeProtocolTest {
     }
 
     @Test
+    fun hostTrackSelectionUsesExistingRoomProtocol() {
+        val command = NativeProtocol.selectTrack("track-2", "select-id")
+        assertEquals("select-track", command["type"]?.jsonPrimitive?.content)
+        assertEquals("track-2", command["trackId"]?.jsonPrimitive?.content)
+        assertEquals("select-id", command["requestId"]?.jsonPrimitive?.content)
+    }
+
+    @Test
+    fun parsesTrackSelectionAndQueueUpdateEvents() {
+        val selected = NativeProtocol.parseServerEvent(
+            """{"type":"track-selected","trackId":"track-2"}""",
+        )
+        assertEquals("track-2", selected?.trackId)
+
+        val updated = NativeProtocol.parseServerEvent(
+            """{"type":"tracks-updated","tracks":[{"id":"track-2","name":"mix.mp3","url":"https://example.test/mix","contentType":"audio/mpeg","size":900}]}""",
+        )
+        assertEquals("track-2", updated?.tracks?.singleOrNull()?.id)
+    }
+
+    @Test
     fun parsesNtpResponseTimestamps() {
         val event = NativeProtocol.parseServerEvent(
             """{"type":"ntp-response","requestId":"clock-1","t0":1000,"t1":1010,"t2":1011}""",

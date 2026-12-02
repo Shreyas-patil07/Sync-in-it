@@ -308,6 +308,7 @@ fun SyncInItApp(viewModel: SyncInItViewModel = viewModel()) {
                     RoomContent(
                         state = state,
                         onUpload = { audioPicker.launch(arrayOf("audio/*")) },
+                        onSelectTrack = viewModel::selectTrack,
                         onPlay = viewModel::play,
                         onPause = viewModel::pause,
                         onChat = { chatOpen = true },
@@ -552,6 +553,7 @@ private fun EntryContent(
 private fun RoomContent(
     state: SyncInItUiState,
     onUpload: () -> Unit,
+    onSelectTrack: (String) -> Unit,
     onPlay: () -> Unit,
     onPause: () -> Unit,
     onChat: () -> Unit,
@@ -609,6 +611,60 @@ private fun RoomContent(
                     else -> active.status
                 }
                 Text(readyLabel, color = Muted, fontSize = 11.sp)
+            }
+            if (state.tracks.size > 1) {
+                Panel {
+                    Text(
+                        "ROOM TRACKS",
+                        color = Quiet,
+                        fontSize = 9.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        letterSpacing = 1.4.sp,
+                    )
+                    state.tracks.forEach { item ->
+                        val selected = item.track.id == state.activeTrackId
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(if (selected) Color(0xFF1A2940) else Color.White.copy(alpha = .025f))
+                                .clickable(enabled = state.role == "Host" && !selected) {
+                                    onSelectTrack(item.track.id)
+                                }
+                                .padding(horizontal = 12.dp, vertical = 11.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(3.dp),
+                            ) {
+                                Text(
+                                    item.track.name,
+                                    color = if (selected) Ink else Muted,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    when {
+                                        selected -> "Selected"
+                                        item.localReady -> "Ready on this device"
+                                        else -> item.status
+                                    },
+                                    color = if (selected) Color(0xFF91EAF6) else Quiet,
+                                    fontSize = 10.sp,
+                                )
+                            }
+                            if (selected) {
+                                Text("ACTIVE", color = Color(0xFF91EAF6), fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                            } else if (state.role == "Host") {
+                                Text("SELECT", color = Quiet, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    }
+                }
             }
         } else {
             Panel {

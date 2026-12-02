@@ -96,6 +96,12 @@ object NativeProtocol {
         put("message", message.trim().take(500))
     }
 
+    fun selectTrack(trackId: String, requestId: String) = buildJsonObject {
+        put("type", "select-track")
+        put("requestId", requestId)
+        put("trackId", trackId)
+    }
+
     fun trackReady(trackId: String) = buildJsonObject {
         put("type", "track-ready")
         put("trackId", trackId)
@@ -135,9 +141,9 @@ object NativeProtocol {
         fun double(name: String) = value[name]?.jsonPrimitive?.doubleOrNull
 
         val snapshot = value["snapshot"] as? JsonObject
-        val tracks = (snapshot?.get("tracks") as? JsonArray)
-            ?.mapNotNull(::parseTrack)
-            .orEmpty()
+        val trackArray = (snapshot?.get("tracks") as? JsonArray)
+            ?: (value["tracks"] as? JsonArray)
+        val tracks = trackArray?.mapNotNull(::parseTrack).orEmpty()
         val chatMessages = (snapshot?.get("chat") as? JsonArray)
             ?.mapNotNull(::parseChatMessage)
             .orEmpty()

@@ -131,6 +131,10 @@ class SyncInItViewModel(application: Application) : AndroidViewModel(application
         playbackService?.uploadSelectedTrack(uri) ?: setServiceUnavailableMessage()
     }
 
+    fun selectTrack(trackId: String) {
+        playbackService?.selectTrack(trackId) ?: setServiceUnavailableMessage()
+    }
+
     fun play() {
         playbackService?.play() ?: setServiceUnavailableMessage()
     }

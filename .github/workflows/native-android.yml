@@ -102,8 +102,8 @@ jobs:
           - Branded launch screen and launcher icon.
           - Android's package installer handles the final installation and user approval.
 
-          ### First installation with this signing key
-          The previous preview APK used a temporary CI debug key. Uninstall that old preview once, then install this APK. Back up any local app data first; Android removes app-private data when uninstalling.
+          ### Updating
+          This release uses the same permanent signing key as 0.2.3-preview.1 and can be installed over it without uninstalling.
 
           ### Compatibility
           - Minimum Android: 8.0 (API 26).

@@ -34,6 +34,7 @@ import com.syncinit.mobile.protocol.NativeServerEvent
 import com.syncinit.mobile.protocol.NativeTrack
 import com.syncinit.mobile.ui.NativeTrackUi
 import com.syncinit.mobile.ui.SyncInItUiState
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -70,6 +71,7 @@ class NativePlaybackService : Service() {
     private var bestClockRttMs = Double.POSITIVE_INFINITY
     private var clockProbeJob: Job? = null
     private var activeDownloadJob: Job? = null
+    private var trackLoadGeneration = 0L
     private val readyReported = mutableSetOf<String>()
     private var foregroundStarted = false
 
@@ -174,6 +176,9 @@ class NativePlaybackService : Service() {
             _uiState.update { it.copy(message = "Only the Host can upload an audio file.") }
             return
         }
+        activeDownloadJob?.cancel()
+        activeDownloadJob = null
+        trackLoadGeneration++
         serviceScope.launch {
             _uiState.update {
                 it.copy(isUploading = true, message = "Uploading audio to the room…", playbackMessage = "Upload in progress.")
@@ -196,6 +201,20 @@ class NativePlaybackService : Service() {
                     it.copy(isUploading = false, message = error.message ?: "Audio upload failed.")
                 }
             }
+        }
+    }
+
+    fun selectTrack(trackId: String) {
+        val state = _uiState.value
+        if (state.role != "Host") return
+        val selected = state.tracks.firstOrNull { it.track.id == trackId }?.track
+        if (selected == null) {
+            _uiState.update { it.copy(message = "That track is no longer in this room.") }
+            return
+        }
+        if (selected.id == activeTrackId) return
+        if (signaling.selectTrack(trackId)) {
+            _uiState.update { it.copy(message = "Switching everyone to ${selected.name}…") }
         }
     }
 
@@ -278,6 +297,37 @@ class NativePlaybackService : Service() {
                 upsertTrack(track, if (_uiState.value.role == "Host") "Uploaded" else "Downloading…")
                 if (_uiState.value.role == "Speaker") downloadAndPrepare(track)
             }
+            "track-selected" -> {
+                val selected = _uiState.value.tracks.firstOrNull { it.track.id == event.trackId }?.track
+                if (selected != null) {
+                    downloadAndPrepare(selected)
+                } else {
+                    _uiState.update { it.copy(message = "The selected track is no longer available.") }
+                }
+            }
+            "tracks-updated" -> {
+                val activeId = activeTrackId
+                val updatedIds = event.tracks.mapTo(mutableSetOf()) { it.id }
+                _uiState.update { state ->
+                    state.copy(tracks = event.tracks.map { track ->
+                        state.tracks.firstOrNull { it.track.id == track.id }?.copy(track = track)
+                            ?: NativeTrackUi(track)
+                    })
+                }
+                if (activeId != null && activeId !in updatedIds) {
+                    activeDownloadJob?.cancel()
+                    activeDownloadJob = null
+                    trackLoadGeneration++
+                    activeTrackId = null
+                    readyReported.clear()
+                    scheduler.removeCallbacksAndMessages(scheduleToken)
+                    player.stop()
+                    player.clearMediaItems()
+                    _uiState.update {
+                        it.copy(activeTrackId = null, isPlaying = false, playbackMessage = "No audio loaded.")
+                    }
+                }
+            }
             "track-readiness" -> {
                 val id = event.trackId
                 if (id != null) {
@@ -341,16 +391,44 @@ class NativePlaybackService : Service() {
 
     private fun downloadAndPrepare(track: NativeTrack) {
         activeDownloadJob?.cancel()
+        val generation = ++trackLoadGeneration
+        scheduler.removeCallbacksAndMessages(scheduleToken)
+        player.stop()
+        player.clearMediaItems()
+        activeTrackId = track.id
+        readyReported.remove(track.id)
+        _uiState.update {
+            it.copy(
+                activeTrackId = track.id,
+                isPlaying = false,
+                playbackMessage = "Loading ${track.name}…",
+                message = "Preparing ${track.name} on this device…",
+            )
+        }
+
         activeDownloadJob = serviceScope.launch {
             updateTrackStatus(track.id, "Downloading…", false)
-            _uiState.update { it.copy(message = "Downloading ${track.name} from the room…") }
             try {
                 val file = mediaTransfer.downloadTrack(this@NativePlaybackService, track)
+                if (generation != trackLoadGeneration) return@launch
                 updateTrackStatus(track.id, "Preparing decoder…", false)
                 prepareTrack(track, Uri.fromFile(file))
+            } catch (cancelled: CancellationException) {
+                throw cancelled
             } catch (error: Throwable) {
+                if (generation != trackLoadGeneration) return@launch
+                activeTrackId = null
                 updateTrackStatus(track.id, "Download failed", false)
-                _uiState.update { it.copy(message = error.message ?: "Audio download failed.") }
+                _uiState.update {
+                    it.copy(
+                        activeTrackId = null,
+                        isPlaying = false,
+                        playbackMessage = "Could not load this track.",
+                        message = error.message ?: "Audio download failed.",
+                    )
+                }
+            } finally {
+                if (generation == trackLoadGeneration) activeDownloadJob = null
             }
         }
     }
@@ -452,6 +530,8 @@ class NativePlaybackService : Service() {
 
     private fun clearRoomState() {
         activeDownloadJob?.cancel()
+        activeDownloadJob = null
+        trackLoadGeneration++
         clockProbeJob?.cancel()
         scheduler.removeCallbacksAndMessages(scheduleToken)
         hostToken = null
