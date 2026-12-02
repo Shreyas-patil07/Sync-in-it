@@ -37,7 +37,6 @@ object NativeAppUpdater {
     private const val RELEASES_URL =
         "https://api.github.com/repos/Shreyas-patil07/Sync-in-it/releases?per_page=30"
     private const val APK_ASSET_NAME = "app-release.apk"
-    private val updateMarker = Regex("<!--\\s*syncinit-update:(\\{.*?})\\s*-->", RegexOption.DOT_MATCHES_ALL)
     private val http = OkHttpClient.Builder()
         .connectTimeout(12, TimeUnit.SECONDS)
         .readTimeout(45, TimeUnit.SECONDS)
@@ -66,14 +65,14 @@ object NativeAppUpdater {
                         val tag = release.optString("tag_name")
                         if (!tag.startsWith("native-android-v")) continue
 
-                        val metadataText = updateMarker.find(release.optString("body"))?.groupValues?.getOrNull(1)
+                        val metadataText = extractUpdateMetadataJson(release.optString("body"))
                             ?: continue
                         val metadata = runCatching { JSONObject(metadataText) }.getOrNull() ?: continue
                         val versionCode = metadata.optInt("versionCode", 0)
                         val versionName = metadata.optString("versionName")
                         val sha256 = metadata.optString("sha256").lowercase()
                         if (versionCode <= BuildConfig.VERSION_CODE || versionName.isBlank()) continue
-                        if (!sha256.matches(Regex("[a-f0-9]{64}"))) continue
+                        if (!sha256.isSha256()) continue
 
                         val assets = release.optJSONArray("assets") ?: continue
                         val apkUrl = (0 until assets.length())
@@ -189,3 +188,57 @@ object NativeAppUpdater {
         return digest.digest().joinToString("") { "%02x".format(it.toInt() and 0xff) }
     }
 }
+
+internal fun extractUpdateMetadataJson(body: String): String? {
+    val marker = "syncinit-update:"
+    var searchFrom = 0
+
+    while (searchFrom < body.length) {
+        val markerIndex = body.indexOf(marker, searchFrom)
+        if (markerIndex < 0) return null
+
+        val commentStart = body.lastIndexOf("<!--", markerIndex)
+        val commentEnd = body.indexOf("-->", markerIndex)
+        if (commentStart < 0 || commentEnd < 0) {
+            searchFrom = markerIndex + marker.length
+            continue
+        }
+
+        var jsonStart = markerIndex + marker.length
+        while (jsonStart < commentEnd && body[jsonStart].isWhitespace()) jsonStart++
+        if (jsonStart >= commentEnd || body[jsonStart] != '{') {
+            searchFrom = markerIndex + marker.length
+            continue
+        }
+
+        var depth = 0
+        var inString = false
+        var escaped = false
+        for (index in jsonStart until commentEnd) {
+            val char = body[index]
+            if (inString) {
+                when {
+                    escaped -> escaped = false
+                    char == '\\' -> escaped = true
+                    char == '"' -> inString = false
+                }
+            } else {
+                when (char) {
+                    '"' -> inString = true
+                    '{' -> depth++
+                    '}' -> {
+                        depth--
+                        if (depth == 0) return body.substring(jsonStart, index + 1)
+                    }
+                }
+            }
+        }
+
+        searchFrom = markerIndex + marker.length
+    }
+
+    return null
+}
+
+private fun String.isSha256(): Boolean =
+    length == 64 && all { it in '0'..'9' || it in 'a'..'f' }
