@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { PointerEvent as ReactPointerEvent } from 'react';
+import { getSignalingConfig } from "../../lib/signaling-config";
 import { estimateClock, makeClockSample, type ClockFit, type ClockProbeSample } from './clockSync';
 
 type Role = 'idle' | 'host' | 'speaker';
@@ -38,8 +39,6 @@ type Playback = {
   serverTimeToExecute: number;
 };
 type LyricsLine = { time: number; text: string };
-
-import { getSignalingConfig } from "../../lib/signaling-config";
 
 const SIGNALING_URL = getSignalingConfig().url;
 const SIGNALING_HTTP = new URL(SIGNALING_URL.replace(/^ws:/, 'http:').replace(/^wss:/, 'https:')).origin;
