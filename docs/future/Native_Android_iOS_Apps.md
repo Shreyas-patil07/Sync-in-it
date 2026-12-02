@@ -8,7 +8,7 @@
 
 Build dedicated native Sync In It applications on both Android and iOS. Each platform should use its native UI, audio decoding/output, scheduling, networking, local storage and QR-scanning APIs while following one versioned session and playback protocol.
 
-The retired Python/FastAPI + LiveKit system is not a foundation or dependency for this work. The current Lite product remains the active product and is the behavior/reference implementation to study. Mobile clients must not be assumed compatible with the current Node Lite room server until the shared protocol and API contract are explicitly designed and implemented.
+The retired Python/FastAPI + LiveKit system is not a foundation or dependency for this work. The current Lite product remains the active product and is the behavior/reference implementation to study. A native v1 signaling entry point and initial wire contract now exist, but end-to-end native compatibility is not yet proven; clients must follow the documented contract and pass physical-device validation.
 
 ## Proposed platform stack
 
@@ -137,7 +137,7 @@ The audio plane is file transfer plus local playback. The server does not stream
 
 ### Recommended first implementation slice
 
-Build a native Android Host/Speaker vertical slice against a frozen, versioned contract: connect, create/join, upload/download one supported audio file, decode locally, report readiness, perform NTP clock probes, then schedule play/pause. Keep all optional controls out of the first slice. Once this passes on physical devices, implement the same contract in Swift/AVFoundation for iOS. The contract and test fixtures remain platform-neutral.
+Build a native Android Host/Speaker vertical slice against a frozen, versioned contract: connect, create/join, upload/download one supported audio file, decode locally, report readiness, perform NTP clock probes, then schedule play/pause. Keep all optional controls out of the first slice. Once this passes on physical devices, implement the same contract in Swift/AVFoundation for iOS. The contract is platform-neutral; shared machine-readable fixtures and cross-platform integration tests are still required.
 
 ### Audio API rationale
 
