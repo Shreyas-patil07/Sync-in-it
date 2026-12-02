@@ -63,3 +63,55 @@ Do not claim synchronized playback from successful builds, network connections o
 - `android/` contains the retired Android/LiveKit prototype. It is retained only as historical reference and is not the starting implementation or an active release target.
 - The Python simulator under `sim/` is an offline engineering tool, not an application backend.
 - No iOS app, native cross-platform protocol implementation or mobile backend contract is currently complete.
+
+
+## Verified Lite server contract (2 December 2026)
+
+This section records what the current code actually implements. It is an implementation audit, not a promise of mobile compatibility.
+
+### Transport and room lifecycle
+
+- WebSocket endpoint: `wss://sync-in-it.onrender.com/signal`.
+- The first server event is `connected`, containing a server-generated `peerId`.
+- Clients create a room with `create-room` and join with `join-room` using the eight-character room code. The creator is the Host; joiners are Speakers.
+- Current capacity is one Host plus up to eight Speakers.
+- `room-created` returns a Host upload token and room snapshot. `room-joined` returns a room snapshot. `leave-room` leaves the room; a Host leaving closes the room.
+- The room snapshot contains the room code, Host peer ID, track queue, playback state, permissions, peer list, chat history and current server epoch time.
+- Room state and uploaded audio are held in process memory. Restart or service suspension/redeployment loses active rooms and media.
+
+### Existing WebSocket command/event surface
+
+Commands currently handled by the server include:
+
+- Lifecycle: `create-room`, `join-room`, `leave-room`.
+- Clock and readiness: `ntp-probe`, `ntp-quality`, `track-ready`.
+- Playback and queue: `play-request`, `pause-request`, `seek-paused`, `select-track`, `remove-track`, `reorder-tracks`.
+- Room settings: `set-permissions`, `set-global-volume`, `set-low-pass`, `set-metronome`, `set-listener-position`, `set-spatial-enabled`.
+- Per-client settings and communication: `set-position`, `set-nudge`, `chat-message`.
+
+The server emits events including `connected`, `room-created`, `room-joined`, `left-room`, `room-closed`, `peers-updated`, `peer-joined`, `peer-left`, `track-added`, `tracks-updated`, `track-readiness`, `ntp-response`, `schedule-play`, `schedule-pause`, `play-scheduled`, `pause-scheduled`, `track-selected`, `permissions-updated`, `global-volume`, `low-pass`, `metronome`, `spatial-config`, `nudge`, `chat-message`, `ack` and `error`.
+
+Messages are JSON and can carry a `requestId` for correlating responses. There is currently no negotiated protocol version or capability handshake. The exact payload shapes must be captured in shared fixtures before native implementation; this list alone is not a complete schema.
+
+### HTTP media operations
+
+- `GET /active-rooms`: lists active public room metadata.
+- `POST /upload/{roomCode}`: uploads audio with the Host token in the `Authorization: Bearer` header.
+- `GET /media/{roomCode}/{trackId}`: downloads the encoded audio track for local decoding.
+- Optional provider operations: `GET /music/search?q=...` and authenticated `POST /music/add/{roomCode}`, only when `PROVIDER_URL` is configured.
+- Current limits: 40 MiB per track, 140 MiB of stored tracks per room and 32 KiB per WebSocket message.
+
+The audio plane is file transfer plus local playback. The server does not stream decoded PCM to Speakers, and the native clients must not introduce a hidden RTP/LiveKit dependency.
+
+### Native integration blockers and required decisions
+
+1. **WebSocket Origin policy:** the production upgrade accepts only an exact Origin in `ALLOWED_ORIGINS`. A native WebSocket client with no Origin is currently rejected. Do not weaken the check globally or treat a spoofable Origin header as app authentication. Define a deliberate native-client handshake/authorization policy and test it on both platforms.
+2. **Protocol versioning:** add an explicit protocol version and capability negotiation before shipping native clients. Unknown required capabilities must fail clearly rather than silently desynchronizing clients.
+3. **Join and reconnect identity:** room joining currently relies on the room code; a reconnect creates a new peer identity and there is no resumable member token. Decide whether this is acceptable for v1 or introduce expiring, scoped join credentials.
+4. **Clock contract:** clients exchange `ntp-probe` / `ntp-response` samples and report RTT/offset. Scheduled execution timestamps are Unix epoch milliseconds. Native audio engines use monotonic/audio-host clocks, so each client needs a measured mapping from the server clock to its audio scheduling clock.
+5. **Readiness contract:** a client sends `track-ready` after the selected file is downloaded and decoded. The server schedules playback only when every current room member is marked ready for that track. Native readiness must mean the decoder and output pipeline are genuinely prepared, not merely that the file download completed.
+6. **Operational persistence:** active room state and media are process-local. This is acceptable for initial device testing only; reliable sessions require an explicit persistence/object-storage and reconnect strategy.
+
+### Recommended first implementation slice
+
+Build a native Android Host/Speaker vertical slice against a frozen, versioned contract: connect, create/join, upload/download one supported audio file, decode locally, report readiness, perform NTP clock probes, then schedule play/pause. Keep all optional controls out of the first slice. Once this passes on physical devices, implement the same contract in Swift/AVFoundation for iOS. The contract and test fixtures remain platform-neutral.
