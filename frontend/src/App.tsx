@@ -262,7 +262,7 @@ export default function App() {
   return <div className="app-shell">
     <Header page={page} navigate={navigate} />
     {page === 'home' && <Home navigate={navigate} />}
-    {page === 'browser' && <main id="main-content"><BrowserRoom /></main>}
+    {page === 'browser' && <BrowserRoom />}
     {page === 'legacy' && <LegacyPage navigate={navigate} />}
     {page === 'not-found' && <NotFound navigate={navigate} />}
     <Footer />
