@@ -45,7 +45,7 @@ jobs:
           retention-days: 14
 
       - name: Prepare permanent release signing key
-        if: ${{ github.event_name != 'pull_request' && (startsWith(github.ref, 'refs/heads/release/') || contains(github.event.head_commit.message, '[publish-native-android-preview]')) }}
+        if: ${{ github.event_name != 'pull_request' && (startsWith(github.ref, 'refs/heads/release/') || contains(github.event.head_commit.message, '[publish-native-android-preview]') || contains(github.event.head_commit.message, '[publish-native-android-production]')) }}
         env:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
         run: |
@@ -55,7 +55,7 @@ jobs:
           test -s "$RUNNER_TEMP/syncinit-release.jks"
 
       - name: Assemble signed release APK
-        if: ${{ github.event_name != 'pull_request' && (startsWith(github.ref, 'refs/heads/release/') || contains(github.event.head_commit.message, '[publish-native-android-preview]')) }}
+        if: ${{ github.event_name != 'pull_request' && (startsWith(github.ref, 'refs/heads/release/') || contains(github.event.head_commit.message, '[publish-native-android-preview]') || contains(github.event.head_commit.message, '[publish-native-android-production]')) }}
         working-directory: mobile/android
         env:
           ANDROID_KEYSTORE_PATH: ${{ runner.temp }}/syncinit-release.jks
@@ -69,10 +69,11 @@ jobs:
           test -n "$ANDROID_KEY_PASSWORD"
           gradle --no-daemon --stacktrace assembleRelease
 
-      - name: Publish GitHub preview release
-        if: ${{ github.event_name != 'pull_request' && (startsWith(github.ref, 'refs/heads/release/') || contains(github.event.head_commit.message, '[publish-native-android-preview]')) }}
+      - name: Publish GitHub Android release
+        if: ${{ github.event_name != 'pull_request' && (startsWith(github.ref, 'refs/heads/release/') || contains(github.event.head_commit.message, '[publish-native-android-preview]') || contains(github.event.head_commit.message, '[publish-native-android-production]')) }}
         env:
           GH_TOKEN: ${{ github.token }}
+          IS_PRODUCTION: ${{ startsWith(github.ref, 'refs/heads/release/') || contains(github.event.head_commit.message, '[publish-native-android-production]') }}
         working-directory: mobile/android
         run: |
           set -euo pipefail
@@ -96,14 +97,15 @@ jobs:
 
           ## Sync In It Native Android ${VERSION_NAME}
 
+          - Stable production release.
           - Permanently signed APK. Future releases signed with this key can install as in-place updates.
-          - In-app update check against official Sync In It Android preview releases.
+          - In-app update checks use signed release metadata and verify the APK checksum before installation.
           - APK checksum verification before installation.
           - Branded launch screen and launcher icon.
           - Android's package installer handles the final installation and user approval.
 
           ### Updating
-          This release uses the same permanent signing key as 0.2.3-preview.1 and can be installed over it without uninstalling.
+          This release uses the repository's permanent Android signing key. It can update compatible earlier installations without uninstalling.
 
           ### Compatibility
           - Minimum Android: 8.0 (API 26).
@@ -113,10 +115,20 @@ jobs:
 
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" "$APK" --clobber
-            gh release edit "$TAG" --title "Sync In It Native Android ${VERSION_NAME}" --notes-file "$NOTES_FILE" --prerelease
+            if [[ "$IS_PRODUCTION" == "true" ]]; then
+              gh release edit "$TAG" --title "Sync In It Native Android ${VERSION_NAME}" --notes-file "$NOTES_FILE"
+            else
+              gh release edit "$TAG" --title "Sync In It Native Android ${VERSION_NAME}" --notes-file "$NOTES_FILE" --prerelease
+            fi
           else
-            gh release create "$TAG" "$APK" --target "$GITHUB_SHA" \
-              --title "Sync In It Native Android ${VERSION_NAME}" \
-              --notes-file "$NOTES_FILE" \
-              --prerelease
+            if [[ "$IS_PRODUCTION" == "true" ]]; then
+              gh release create "$TAG" "$APK" --target "$GITHUB_SHA" \
+                --title "Sync In It Native Android ${VERSION_NAME}" \
+                --notes-file "$NOTES_FILE"
+            else
+              gh release create "$TAG" "$APK" --target "$GITHUB_SHA" \
+                --title "Sync In It Native Android ${VERSION_NAME}" \
+                --notes-file "$NOTES_FILE" \
+                --prerelease
+            fi
           fi
