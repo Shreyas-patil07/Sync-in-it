@@ -8,7 +8,7 @@
 
 Build dedicated native Sync In It applications on both Android and iOS. Each platform should use its native UI, audio decoding/output, scheduling, networking, local storage and QR-scanning APIs while following one versioned session and playback protocol.
 
-The retired Python/FastAPI + LiveKit system is not a foundation or dependency for this work. The current Lite product remains the active product and is the behavior/reference implementation to study. Mobile clients must not be assumed compatible with the current Node Browser Studio server until the shared protocol and API contract are explicitly designed and implemented.
+The retired Python/FastAPI + LiveKit system is not a foundation or dependency for this work. The current Lite product remains the active product and is the behavior/reference implementation to study. Mobile clients must not be assumed compatible with the current Node Lite room server until the shared protocol and API contract are explicitly designed and implemented.
 
 ## Proposed platform stack
 
