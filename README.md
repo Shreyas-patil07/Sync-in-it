@@ -7,7 +7,7 @@
 > A multi-device listening experience. Lite is the current product; native Android and iOS apps are the next development stream.
 
 **Website:** https://syncmp3.vercel.app  
-**Lite:** https://syncmp3.vercel.app/browser (existing route retained)  
+**Lite:** https://syncmp3.vercel.app/lite  
 **Repository:** https://github.com/Shreyas-patil07/Sync-in-it
 
 ## Product direction
@@ -22,7 +22,7 @@ The native application direction is documented in [Native Android and iOS Apps](
 
 ## Current architecture
 
-- **Frontend:** React, TypeScript and Vite. Lite is served at `/browser` (the compatibility route).
+- **Frontend:** React, TypeScript and Vite. Lite is served at `/lite`; `/browser` permanently redirects there.
 - **Room service:** Node.js in `browser-signaling/`, deployed to Render at `https://sync-in-it.onrender.com`.
 - **WebSocket:** `wss://sync-in-it.onrender.com/signal`.
 - **Audio plane:** the Host uploads the selected audio once; each browser client downloads and decodes the same source locally, then schedules local Web Audio playback using the room clock model.
