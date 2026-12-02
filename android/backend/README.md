@@ -1,4 +1,4 @@
-> **HISTORICAL / SUPERSEDED — 2 December 2026.** This document belongs to the retired Android LAN and/or Python/FastAPI + LiveKit workstream. It is retained for reference and must not be treated as the current architecture, implementation or release instructions. The active product is [Browser Studio](Browser_Studio.md) and the next planned stream is [native Android and iOS](future/Native_Android_iOS_Apps.md). See [Current Product Direction](00_Project_Direction.md).
+> **HISTORICAL / RETIRED — 2 December 2026.** This module implemented the removed FastAPI/LiveKit Android client bridge. It is retained as source reference only and is not part of the active build or product. The current product is [Browser Studio](../../docs/Browser_Studio.md); the next native clients are planned in [Native Android and iOS](../../docs/future/Native_Android_iOS_Apps.md). See [Current Product Direction](../../docs/00_Project_Direction.md).
 
 # Android backend client
 
