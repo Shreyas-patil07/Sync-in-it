@@ -36,8 +36,6 @@ type Playback = {
   trackPositionSeconds: number;
   serverTimeToExecute: number;
 };
-type LyricsLine = { time: number; text: string };
-
 const SIGNALING_URL = ((import.meta.env.VITE_SIGNALING_URL as string | undefined)?.trim() ||
   'wss://sync-in-it.onrender.com/signal');
 const SIGNALING_HTTP = new URL(SIGNALING_URL.replace(/^ws:/, 'http:').replace(/^wss:/, 'https:')).origin;
@@ -52,20 +50,6 @@ function formatTime(seconds: number) {
 function formatBytes(bytes: number) {
   if (bytes < 1024 * 1024) return Math.round(bytes / 1024) + ' KB';
   return (bytes / (1024 * 1024)).toFixed(1) + ' MB';
-}
-
-function parseLyrics(source: string): LyricsLine[] {
-  const lines: LyricsLine[] = [];
-  for (const raw of source.split(/\r?\n/)) {
-    const matches = [...raw.matchAll(/\[(\d{1,2}):(\d{2})(?:\.(\d{1,3}))?\]/g)];
-    const text = raw.replace(/\[[^\]]+\]/g, '').trim();
-    if (!text) continue;
-    for (const match of matches) {
-      const fraction = Number('0.' + (match[3] ?? '0'));
-      lines.push({ time: Number(match[1]) * 60 + Number(match[2]) + fraction, text });
-    }
-  }
-  return lines.sort((a, b) => a.time - b.time);
 }
 
 function toAudioTime(context: AudioContext, serverTimeMs: number, offsetMs: number, nudgeMs: number) {
@@ -126,8 +110,6 @@ export default function BeatSyncRoom() {
   const [searchResults, setSearchResults] = useState<Array<Record<string, unknown>>>([]);
   const [searchBusy, setSearchBusy] = useState(false);
   const [searchUnavailable, setSearchUnavailable] = useState('');
-  const [lyrics, setLyrics] = useState<LyricsLine[]>([]);
-  const [lyricsFileName, setLyricsFileName] = useState('');
   const [metronomeEnabled, setMetronomeEnabled] = useState(false);
   const [metronomeBpm, setMetronomeBpm] = useState(120);
   const [metronomeStartAt, setMetronomeStartAt] = useState<number | null>(null);
@@ -876,8 +858,6 @@ export default function BeatSyncRoom() {
   const loadedCount = selectedTrack ? peers.filter((peer) => peer.readyTrackIds.includes(selectedTrack.id)).length : 0;
   const canPlay = Boolean(selectedTrack && loadedTrackIds.includes(selectedTrack.id) && clockReady &&
     loadedCount >= peers.length && peers.length > 0 && canControl);
-  const lyricIndex = lyrics.findIndex((line, index) => currentTime < line.time || index === lyrics.length - 1) - 1;
-  const activeLyric = lyrics.length > 0 ? lyrics[Math.max(0, lyricIndex)]?.text ?? lyrics[0].text : '';
 
   useEffect(() => {
     if (selectedTrack) {
@@ -889,15 +869,6 @@ export default function BeatSyncRoom() {
   return (
     <main id="main-content" className="browser-room-page">
       <section className="browser-room-hero shell">
-        <p className="eyebrow"><span className="eyebrow-mark" /> BROWSER / SHARED-SOURCE WEB AUDIO</p>
-        <div className="browser-room-heading">
-          <div>
-            <h1>One source.<br /><span className="heading-gradient">One shared timeline.</span></h1>
-            <p>Sync In It Lite now follows the BeatSync shared-source model: each device downloads and decodes the same track, locks to the room clock and schedules local Web Audio playback.</p>
-          </div>
-          <span className="browser-protocol-tag">NTP CLOCK · WEB AUDIO · BUFFERED PLAYBACK</span>
-        </div>
-
         <div className="browser-room-layout">
           <section className="browser-room-panel browser-room-main">
             {role === 'idle' ? (
@@ -945,7 +916,7 @@ export default function BeatSyncRoom() {
 
                 {role === 'host' && (
                   <div className="browser-room-section">
-                    <div className="browser-section-title"><span>UPLOAD TO SHARED QUEUE</span><h2>Make audio available to every device.</h2><p>Files are stored by the room service for the life of the room. Every browser downloads and decodes the same file before playback starts.</p></div>
+                    <div className="browser-section-title"><span>UPLOAD TO SHARED QUEUE</span><h2>Make audio available to every device.</h2></div>
                     <label className="bs-upload">
                       <input type="file" accept="audio/*" multiple onChange={(event) => { if (event.target.files?.length) void uploadFiles(event.target.files); event.currentTarget.value = ''; }} />
                       <strong>Choose audio files</strong><span>Up to {MAX_QUEUE_FILES} files in one selection · max 40 MB per track</span>
@@ -1056,12 +1027,6 @@ export default function BeatSyncRoom() {
                 )}
 
                 <div className="browser-room-section">
-                  <div className="browser-section-title"><span>LYRICS</span><h2>{lyricsFileName || 'Optional LRC lyrics'}</h2><p>Load an LRC sidecar file for time-aligned lyrics. The active line follows the synchronized playback position.</p></div>
-                  <label className="bs-upload"><input type="file" accept=".lrc,text/plain" aria-label="Choose an LRC lyrics file" onChange={async (event) => { const file = event.target.files?.[0]; if (file) { setLyrics(parseLyrics(await file.text())); setLyricsFileName(file.name); } event.currentTarget.value = ''; }} /><strong>Load LRC file</strong><span>Local to this browser</span></label>
-                  {lyrics.length > 0 && <p className="bs-active-lyric">{activeLyric}</p>}
-                </div>
-
-                <div className="browser-room-section">
                   <div className="browser-section-title"><span>MUSIC SEARCH</span><h2>Search a configured provider.</h2><p>Provider search is optional; configure PROVIDER_URL on the room service to enable it.</p></div>
                   <div className="bs-search"><input type="search" className="browser-text-input" aria-label="Search music by title or artist" value={searchQuery} onChange={(event) => setSearchQuery(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter' && !searchBusy) void searchMusic(); }} placeholder="Search title or artist" /><button className="button button-secondary" disabled={searchBusy || !searchQuery.trim()} onClick={() => void searchMusic()}>{searchBusy ? 'Searching…' : 'Search'}</button></div>
                   {searchUnavailable && <p className="browser-inline-note">{searchUnavailable}</p>}
@@ -1083,13 +1048,6 @@ export default function BeatSyncRoom() {
           </section>
 
           <aside className="browser-room-panel browser-room-side">
-            <div className="browser-section-title"><span>ROOM TRANSPORT</span><h2>Shared source, local playback.</h2></div>
-            <ul className="browser-transport-list">
-              <li><b>Audio plane</b><span>Each device downloads and decodes the same shared audio file. No Host-to-Speaker RTP stream is required.</span></li>
-              <li><b>Clock plane</b><span>NTP-style four-timestamp probes estimate offset, RTT, drift and residual error.</span></li>
-              <li><b>Playback</b><span>Server waits for per-device decode readiness, then broadcasts a future execute time. Each device schedules AudioBufferSourceNode locally.</span></li>
-              <li><b>Spatial plane</b><span>Per-device gain, stereo pan, master volume and low-pass filters stay in the local Web Audio graph.</span></li>
-            </ul>
             <div className="browser-room-connection"><span>SIGNALING / MEDIA SERVICE</span><b className={role === 'idle' ? 'is-missing' : 'is-configured'}>{role === 'idle' ? 'Disconnected' : 'Connected'}</b><small>{SIGNALING_HTTP}</small></div>
             {role !== 'idle' && <div className="bs-side-peers"><strong>CONNECTED DEVICES · {peers.length}</strong>{peers.map((peer) => <div key={peer.peerId}><span>{peer.username}</span><small>{peer.role} · {peer.rttMs ? peer.rttMs.toFixed(1) + ' ms RTT' : 'clock acquiring'}</small></div>)}</div>}
           </aside>
