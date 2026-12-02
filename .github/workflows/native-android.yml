@@ -5,11 +5,11 @@ on:
   pull_request:
     paths: ["mobile/android/**", ".github/workflows/native-android.yml"]
   push:
-    branches: [main, "fix/**", "feature/**"]
+    branches: [main, "fix/**", "feature/**", "release/**"]
     paths: ["mobile/android/**", ".github/workflows/native-android.yml"]
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   android-build:
@@ -42,3 +42,41 @@ jobs:
           path: mobile/android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 14
+      - name: Publish GitHub preview release
+        if: startsWith(github.ref, 'refs/heads/release/')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          TAG="${GITHUB_REF_NAME#release/}"
+          NOTES_FILE="$RUNNER_TEMP/native-android-release-notes.md"
+          cat > "$NOTES_FILE" <<'EOF'
+          ## Preview build
+
+          This is an early native Android preview for testing the new Kotlin + Jetpack Compose client and Native Protocol v1 connection flow.
+
+          ### Included
+          - Native WebSocket connection to the Sync In It native v1 endpoint.
+          - Protocol v1 handshake and required-capability validation.
+          - Create room as Host, join as Speaker, and leave room.
+          - Basic connection state and error reporting.
+
+          ### Not included
+          - Audio file selection, upload or download.
+          - Audio decoding or Oboe playback.
+          - Clock estimation, audio-clock mapping or synchronized playback.
+          - QR invitations, reconnect/resume credentials or iOS support.
+
+          ### Compatibility and testing
+          - Minimum Android version: Android 8.0 (API 26).
+          - Build type: debug APK; this is not a stable production-signed build.
+          - CI runs Android unit tests and assembles the APK. Physical-device audio synchronization has not been validated.
+
+          Do not use this preview to assess audio synchronization. The current milestone verifies native networking and room lifecycle only.
+          EOF
+          gh release create "$TAG" \
+            "mobile/android/app/build/outputs/apk/debug/app-debug.apk" \
+            --target "$GITHUB_SHA" \
+            --title "Sync In It Native Android ${TAG}" \
+            --notes-file "$NOTES_FILE" \
+            --prerelease
