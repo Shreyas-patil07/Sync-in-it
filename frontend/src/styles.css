@@ -234,8 +234,18 @@ p { text-wrap: pretty; }
 .button-primary:hover { color: #05040c; filter: brightness(1.08); box-shadow: 0 12px 30px rgba(91,78,209,.27); }
 .button-text { color: #c3cae0; background: transparent; padding-inline: 3px; }
 .button-text:hover { color: #fff; }
-.arrow-symbol { font-size: 18px; line-height: 1; transition: transform 260ms var(--ease); }
-a:hover .arrow-symbol { transform: translate(3px,-1px); }
+.button-lite {
+  color: #101426; background: #f4f5ff; border-color: rgba(255,255,255,.9);
+  box-shadow: 0 9px 28px rgba(255,255,255,.12);
+}
+.button-lite:hover { color: #080b16; background: #fff; box-shadow: 0 12px 30px rgba(255,255,255,.2); }
+.arrow-symbol {
+  width: 19px; height: 19px; flex: 0 0 19px; stroke: currentColor;
+  stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round;
+  transition: transform 260ms var(--ease);
+}
+a:hover .arrow-symbol, button:hover .arrow-symbol { transform: translateX(3px); }
+.arrow-diagonal { transform: translate(0,0); }
 .hero-status {
   display: flex; align-items: center; justify-content: flex-start; flex-wrap: wrap; gap: 10px;
   margin-top: 28px; color: #858fab; font: 11px/17px 'Geist Mono',monospace;
