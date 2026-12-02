@@ -361,6 +361,128 @@ test('upload, shared readiness and scheduled playback work end-to-end', async (t
   assert.equal(removed.status, 404);
 });
 
+test('queue uploads preserve active playback and only the Host controls tracks and seeking', async (t) => {
+  const host = await connect();
+  const speaker = await connect();
+  t.after(async () => Promise.all([close(host), close(speaker)]));
+
+  send(host, { type: 'create-room', requestId: 'queue-create', username: 'Host' });
+  const created = await nextMessage(host, 'room-created');
+  send(speaker, {
+    type: 'join-room',
+    requestId: 'queue-join',
+    roomCode: created.snapshot.roomCode,
+    username: 'Speaker',
+  });
+  await nextMessage(speaker, 'room-joined');
+  await nextMessage(host, 'peer-joined');
+
+  const uploadTrack = async (name) => {
+    const response = await fetch(baseUrl + '/upload/' + created.snapshot.roomCode, {
+      method: 'POST',
+      headers: {
+        authorization: 'Bearer ' + created.hostToken,
+        'content-type': 'audio/wav',
+        'x-file-name': encodeURIComponent(name),
+      },
+      body: Buffer.from('RIFF-' + name),
+    });
+    assert.equal(response.status, 201);
+    return (await response.json()).track;
+  };
+
+  const first = await uploadTrack('first.wav');
+  await Promise.all([
+    nextMessage(host, 'track-added', (message) => message.track?.id === first.id),
+    nextMessage(speaker, 'track-added', (message) => message.track?.id === first.id),
+    nextMessage(host, 'track-selected', (message) => message.trackId === first.id),
+    nextMessage(speaker, 'track-selected', (message) => message.trackId === first.id),
+  ]);
+
+  for (const client of [host, speaker]) send(client, { type: 'track-ready', trackId: first.id });
+  await Promise.all([
+    nextMessage(host, 'track-readiness', (message) =>
+      message.trackId === first.id && message.peers?.length === 2 &&
+      message.peers.every((peer) => peer.readyTrackIds.includes(first.id))),
+    nextMessage(speaker, 'track-readiness', (message) =>
+      message.trackId === first.id && message.peers?.length === 2 &&
+      message.peers.every((peer) => peer.readyTrackIds.includes(first.id))),
+  ]);
+
+  send(host, { type: 'play-request', requestId: 'queue-play', trackId: first.id, trackPositionSeconds: 12 });
+  await Promise.all([
+    nextMessage(host, 'schedule-play', (message) => message.trackId === first.id),
+    nextMessage(speaker, 'schedule-play', (message) => message.trackId === first.id),
+    nextMessage(host, 'play-scheduled', (message) => message.requestId === 'queue-play'),
+  ]);
+
+  const second = await uploadTrack('second.wav');
+  await Promise.all([
+    nextMessage(host, 'track-added', (message) => message.track?.id === second.id),
+    nextMessage(speaker, 'track-added', (message) => message.track?.id === second.id),
+  ]);
+  assert.equal(
+    host.messages.some((message) => message.type === 'track-selected' && message.trackId === second.id),
+    false,
+    'uploading a second track must not select it automatically',
+  );
+  assert.equal(
+    speaker.messages.some((message) => message.type === 'track-selected' && message.trackId === second.id),
+    false,
+    'listeners must keep the active track when a queue item is added',
+  );
+
+  const lateSpeaker = await connect();
+  t.after(async () => close(lateSpeaker));
+  send(lateSpeaker, {
+    type: 'join-room',
+    requestId: 'late-join',
+    roomCode: created.snapshot.roomCode,
+    username: 'Late speaker',
+  });
+  const snapshot = await nextMessage(lateSpeaker, 'room-joined');
+  assert.equal(snapshot.snapshot.playback.trackId, first.id);
+  assert.equal(snapshot.snapshot.playback.status, 'playing');
+  assert.deepEqual(snapshot.snapshot.tracks.map((track) => track.id), [first.id, second.id]);
+
+  send(speaker, { type: 'pause-request', requestId: 'speaker-pause' });
+  await nextMessage(speaker, 'error', (message) =>
+    message.requestId === 'speaker-pause' && message.code === 'permission_denied');
+  send(speaker, { type: 'seek-request', requestId: 'speaker-seek', trackId: first.id, trackPositionSeconds: 30 });
+  await nextMessage(speaker, 'error', (message) =>
+    message.requestId === 'speaker-seek' && message.code === 'permission_denied');
+  send(speaker, { type: 'select-track', requestId: 'speaker-select', trackId: second.id });
+  await nextMessage(speaker, 'error', (message) =>
+    message.requestId === 'speaker-select' && message.code === 'permission_denied');
+
+  send(host, { type: 'seek-request', requestId: 'host-seek-playing', trackId: first.id, trackPositionSeconds: 42 });
+  const [hostSeekPlay, speakerSeekPlay, seekAck] = await Promise.all([
+    nextMessage(host, 'schedule-play', (message) => message.trackId === first.id && message.trackPositionSeconds === 42),
+    nextMessage(speaker, 'schedule-play', (message) => message.trackId === first.id && message.trackPositionSeconds === 42),
+    nextMessage(host, 'seek-scheduled', (message) => message.requestId === 'host-seek-playing'),
+  ]);
+  assert.equal(hostSeekPlay.resumePlayback, true);
+  assert.equal(speakerSeekPlay.resumePlayback, true);
+  assert.equal(seekAck.resumePlayback, true);
+
+  send(host, { type: 'select-track', requestId: 'host-select-next', trackId: second.id });
+  await Promise.all([
+    nextMessage(host, 'track-selected', (message) => message.trackId === second.id),
+    nextMessage(speaker, 'track-selected', (message) => message.trackId === second.id),
+    nextMessage(host, 'ack', (message) => message.requestId === 'host-select-next'),
+  ]);
+
+  send(host, { type: 'seek-request', requestId: 'host-seek-paused', trackId: second.id, trackPositionSeconds: 8 });
+  const [hostSeekPause, speakerSeekPause, pausedSeekAck] = await Promise.all([
+    nextMessage(host, 'schedule-pause', (message) => message.trackId === second.id && message.trackPositionSeconds === 8),
+    nextMessage(speaker, 'schedule-pause', (message) => message.trackId === second.id && message.trackPositionSeconds === 8),
+    nextMessage(host, 'seek-scheduled', (message) => message.requestId === 'host-seek-paused'),
+  ]);
+  assert.equal(hostSeekPause.resumePlayback, false);
+  assert.equal(speakerSeekPause.resumePlayback, false);
+  assert.equal(pausedSeekAck.resumePlayback, false);
+});
+
 test('Host departure closes the room and frees joined clients', async (t) => {
   const host = await connect();
   const speaker = await connect();
