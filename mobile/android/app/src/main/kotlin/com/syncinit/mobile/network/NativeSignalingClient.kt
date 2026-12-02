@@ -112,6 +112,9 @@ class NativeSignalingClient(
         send(NativeProtocol.playRequest(trackId, positionSeconds, requestId()))
     fun requestPause() = send(NativeProtocol.pauseRequest(requestId()))
 
+    fun requestSeek(trackId: String, positionSeconds: Double) =
+        send(NativeProtocol.seekRequest(trackId, positionSeconds, requestId()))
+
     fun probeClock() {
         send(NativeProtocol.ntpProbe(System.currentTimeMillis(), requestId()))
     }
