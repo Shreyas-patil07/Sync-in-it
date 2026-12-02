@@ -51,9 +51,3 @@ test-results/
 *.wav
 *.csv
 *.jsonl
-
-
-# Next.js
-.next/
-.vercel/
-out/
