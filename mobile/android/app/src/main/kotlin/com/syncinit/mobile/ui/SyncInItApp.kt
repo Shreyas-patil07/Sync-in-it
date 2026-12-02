@@ -396,7 +396,7 @@ fun SyncInItApp(viewModel: SyncInItViewModel = viewModel()) {
                         modifier = Modifier.offset(x = textX, y = textY),
                     )
                 }
-            }}
+            }
         }
     }
 }
