@@ -69,7 +69,9 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -143,6 +145,7 @@ fun SyncInItApp(viewModel: SyncInItViewModel = viewModel()) {
     var chatOpen by remember { mutableStateOf(false) }
     var introStarted by remember { mutableStateOf(false) }
     var showIntro by remember { mutableStateOf(true) }
+    var introWordmarkWidth by remember { mutableStateOf(0.dp) }
 
     var availableUpdate by remember { mutableStateOf<NativeAppUpdate?>(null) }
     var downloadedUpdate by remember { mutableStateOf<File?>(null) }
@@ -360,11 +363,18 @@ fun SyncInItApp(viewModel: SyncInItViewModel = viewModel()) {
             }
 
             if (showIntro) {
+                val density = LocalDensity.current
+                val centerX = maxWidth / 2
+                val centerY = maxHeight / 2
                 val logoSize = androidx.compose.ui.unit.lerp(84.dp, 26.dp, introProgress)
-                val logoX = androidx.compose.ui.unit.lerp((maxWidth - 84.dp) / 2, 22.dp, introProgress)
-                val logoY = androidx.compose.ui.unit.lerp((maxHeight - 84.dp) / 2 - 38.dp, 24.dp, introProgress)
-                val textX = androidx.compose.ui.unit.lerp((maxWidth - 220.dp) / 2, 58.dp, introProgress)
-                val textY = androidx.compose.ui.unit.lerp((maxHeight - 42.dp) / 2 + 54.dp, 24.dp, introProgress)
+                val logoX = androidx.compose.ui.unit.lerp(0.dp, 35.dp - centerX, introProgress)
+                val logoY = androidx.compose.ui.unit.lerp(-38.dp, 37.dp - centerY, introProgress)
+                val textX = androidx.compose.ui.unit.lerp(
+                    0.dp,
+                    58.dp + introWordmarkWidth / 2 - centerX,
+                    introProgress,
+                )
+                val textY = androidx.compose.ui.unit.lerp(54.dp, 37.dp - centerY, introProgress)
                 val textSize = androidx.compose.ui.unit.lerp(34.sp, 19.sp, introProgress)
 
                 Box(
@@ -376,6 +386,7 @@ fun SyncInItApp(viewModel: SyncInItViewModel = viewModel()) {
                         painter = painterResource(R.drawable.sync_in_it_logo),
                         contentDescription = "Sync In It",
                         modifier = Modifier
+                            .align(Alignment.Center)
                             .offset(x = logoX, y = logoY)
                             .size(logoSize),
                         contentScale = ContentScale.Fit,
@@ -393,7 +404,10 @@ fun SyncInItApp(viewModel: SyncInItViewModel = viewModel()) {
                         fontSize = textSize,
                         fontWeight = FontWeight.Bold,
                         letterSpacing = (-1.2).sp,
-                        modifier = Modifier.offset(x = textX, y = textY),
+                        modifier = Modifier
+                            .align(Alignment.Center)
+                            .onSizeChanged { introWordmarkWidth = with(density) { it.width.toDp() } }
+                            .offset(x = textX, y = textY),
                     )
                 }
             }
