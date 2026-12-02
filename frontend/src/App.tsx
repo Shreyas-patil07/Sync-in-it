@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react';
 import BrowserRoom from './browser/BeatSyncRoom';
 
 const REPO = 'https://github.com/Shreyas-patil07/Sync-in-it';
-const ANDROID_DOWNLOAD = REPO + '/releases/latest/download/app-release.apk';
+const ANDROID_DOWNLOAD = REPO + '/releases/download/native-android-v0.3/app-release.apk';
 const LITE_DOC = REPO + '/blob/main/docs/Lite.md';
 const MOBILE_DOC = REPO + '/blob/main/docs/future/Native_Android_iOS_Apps.md';
 const DIRECTION_DOC = REPO + '/blob/main/docs/00_Project_Direction.md';
@@ -96,7 +96,6 @@ function Header({ page, navigate }: { page: Page; navigate: (page: NavigablePage
         <a href="/" onClick={(event) => { event.preventDefault(); closeMenu(); navigate('home'); }} aria-current={page === 'home' ? 'page' : undefined}>Overview</a>
         <a className="nav-browser" href="/lite" onClick={(event) => { event.preventDefault(); closeMenu(); navigate('lite'); }} aria-current={page === 'lite' ? 'page' : undefined}>Lite</a>
         <a className="nav-source" href={ANDROID_DOWNLOAD} onClick={closeMenu}>Download <span aria-hidden="true">↓</span></a>
-        <a className="nav-source" href={REPO} target="_blank" rel="noreferrer" onClick={closeMenu}>GitHub <span aria-hidden="true">↗</span></a>
       </div>
     </nav>
   </>;
@@ -178,7 +177,7 @@ function Workstreams({ navigate }: { navigate: (page: NavigablePage) => void }) 
 const questions = [
   { question: 'What is Lite?', answer: 'Lite is the browser app for listening to a track together across multiple devices.' },
   { question: 'Will playback start at exactly the same time on every device?', answer: 'Not necessarily. Clock-based scheduling aligns target playback times, but browsers, operating systems, DACs and speakers have different output paths. Timing differences must be measured on physical devices.' },
-  { question: 'Is there a native mobile app?', answer: 'Yes. Sync In It for Android 0.2.9 is available as a direct APK download for Android 8.0 and newer. The iOS app is in development.' },
+  { question: 'Is there a native mobile app?', answer: 'Yes. Sync In It for Android v0.3 is available as a direct APK download for Android 8.0 and newer. The iOS app is in development.' },
   { question: 'Is the old LiveKit Android app still supported?', answer: 'No. The Python/FastAPI + LiveKit system has been retired from the active product and Render deployment. Previously published APKs are historical and unsupported.' },
 ];
 
@@ -238,7 +237,7 @@ function LegacyPage({ navigate }: { navigate: (page: NavigablePage) => void }) {
     <section className="downloads-hero shell">
       <h1>Old Android preview.<br /><span className="hero-gradient">No longer supported.</span></h1>
       <p>The previous Android cloud client depended on the retired Python/FastAPI + LiveKit backend. That backend is no longer deployed. Existing APKs are historical artifacts and should not be treated as current product downloads.</p>
-      <div className="download-warning"><b>Current Android release</b><p>Download Sync In It 0.2.9 for Android 8.0 and newer. The iOS app is in development.</p></div>
+      <div className="download-warning"><b>Current Android release</b><p>Download Sync In It v0.3 for Android 8.0 and newer. The iOS app is in development.</p></div>
       <div className="hero-actions">
         <a className="button button-primary" href={ANDROID_DOWNLOAD}>Download Android <span aria-hidden="true">↓</span></a>
         <button className="button button-secondary" onClick={() => navigate('lite')}>Open Lite <Arrow /></button>
