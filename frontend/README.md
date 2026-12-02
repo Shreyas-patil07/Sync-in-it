@@ -46,7 +46,7 @@ The Render service is defined by the root `render.yaml` and runs `browser-signal
 ## Pages
 
 - `/` — project overview, Lite as the current primary product, and the next native-app direction.
-- `/browser` — Lite rooms, Host/Speaker flow, queue controls, per-device mix, timing diagnostics and chat.
+- `/lite` — Lite rooms, Host/Speaker flow, queue controls, per-device mix, timing diagnostics and chat. `/browser` permanently redirects to `/lite`.
 - `/downloads` — legacy Android download route retained only to direct visitors to the current product and explain that old APKs are unsupported.
 
 ## Product boundaries
