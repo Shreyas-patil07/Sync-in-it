@@ -62,6 +62,9 @@ object NativeAppUpdater {
                     for (index in 0 until releases.length()) {
                         val release = releases.optJSONObject(index) ?: continue
                         if (release.optBoolean("draft", true)) continue
+                        if (!BuildConfig.VERSION_NAME.contains("preview", ignoreCase = true) &&
+                            release.optBoolean("prerelease", false)
+                        ) continue
                         val tag = release.optString("tag_name")
                         if (!tag.startsWith("native-android-v")) continue
 
