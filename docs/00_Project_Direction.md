@@ -14,7 +14,7 @@ This is the canonical workstream decision for Sync In It.
 - Hosting: Vercel frontend and Render Node.js service.
 - Production endpoints:
   - Website: https://syncmp3.vercel.app
-  - Lite: https://syncmp3.vercel.app/browser
+  - Lite: https://syncmp3.vercel.app/lite
   - Room server: https://sync-in-it.onrender.com
   - WebSocket: wss://sync-in-it.onrender.com/signal
 
