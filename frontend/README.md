@@ -15,7 +15,7 @@ Requirements: Node.js 22+ and npm.
 
 ```bash
 cd browser-signaling
-npm ci
+npm install
 npm run dev
 
 cd ../frontend
