@@ -1,7 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
 package com.syncinit.mobile.ui
 
+import android.Manifest
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.Build
+import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
@@ -25,6 +30,9 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
@@ -40,6 +48,33 @@ import com.syncinit.mobile.network.NativeConnectionState
 fun SyncInItApp(viewModel: SyncInItViewModel = viewModel()) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    var notificationsAllowed by remember {
+        mutableStateOf(
+            Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
+                context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED,
+        )
+    }
+    val notificationPermission = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        notificationsAllowed = granted
+        viewModel.connect()
+    }
+    val connectWithBackgroundAccess = {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+        } else {
+            viewModel.connect()
+        }
+    }
+    val openBackgroundSettings = {
+        val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+            data = Uri.parse("package:${context.packageName}")
+        }
+        context.startActivity(intent)
+    }
     val audioPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
             runCatching {
@@ -79,6 +114,34 @@ fun SyncInItApp(viewModel: SyncInItViewModel = viewModel()) {
                     }
                 }
 
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                ) {
+                    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("BACKGROUND PLAYBACK", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                        Text(
+                            "An active room runs in an Android media foreground service with an ongoing notification. Keep notifications enabled so Android can show the session while Sync In It is in the background.",
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !notificationsAllowed) {
+                            Text(
+                                "Notification access is off. Background playback can still start, but Android may hide its session notification. Enable notifications in App settings.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.secondary,
+                            )
+                        }
+                        Text(
+                            "For stronger reliability, set this app's battery usage to Unrestricted. On Xiaomi/Redmi devices, also enable Autostart and choose No restrictions in Battery saver, if available.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        OutlinedButton(onClick = openBackgroundSettings, modifier = Modifier.fillMaxWidth()) {
+                            Text("Open background and battery settings")
+                        }
+                    }
+                }
+
                 if (state.connection != NativeConnectionState.IN_ROOM) {
                     OutlinedTextField(
                         value = state.username,
@@ -93,7 +156,7 @@ fun SyncInItApp(viewModel: SyncInItViewModel = viewModel()) {
 
                 when (state.connection) {
                     NativeConnectionState.DISCONNECTED, NativeConnectionState.FAILED -> {
-                        Button(onClick = viewModel::connect, modifier = Modifier.fillMaxWidth()) {
+                        Button(onClick = connectWithBackgroundAccess, modifier = Modifier.fillMaxWidth()) {
                             Text(if (state.connection == NativeConnectionState.FAILED) "Retry connection" else "Connect")
                         }
                     }

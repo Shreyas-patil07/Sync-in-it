@@ -54,38 +54,32 @@ jobs:
             TAG="native-android-v0.1.0-preview.1"
           fi
           VERSION="${TAG#native-android-v}"
+          VERSION="${TAG#native-android-v}"
           NOTES_FILE="$RUNNER_TEMP/native-android-release-notes.md"
           cat > "$NOTES_FILE" <<'EOF'
-          ## Native Android 0.2.0 Preview 1
+          ## Native Android 0.2.1 Preview 1
 
-          This preview adds the first native shared-audio playback path on top of Native Protocol v1.
+          This preview fixes background session ownership and long-running playback behavior.
 
           ### Included
-          - Native Kotlin + Jetpack Compose Android app.
-          - Native v1 WebSocket handshake, Host room creation and Speaker joining.
-          - Android system document picker for selecting a local audio file.
-          - Host upload to the Node.js room service using the room Host token.
-          - Speaker download to app-local cache with file-size and response validation.
-          - Local decoding and playback preparation using AndroidX Media3 ExoPlayer.
-          - Track readiness reported after the local player reaches STATE_READY.
-          - NTP-style clock probes, lowest-RTT sample selection and server clock quality reporting.
-          - Host play/pause requests and scheduled play/pause event handling.
+          - A started Android media foreground service owns the room WebSocket, ExoPlayer, scheduled commands and room state independently of the Activity.
+          - An ongoing room notification with an explicit End session action.
+          - Media3 WAKE_MODE_LOCAL while audio is actively playing or buffering.
+          - 20-second WebSocket ping interval to detect idle/stale signaling connections.
+          - Android 13+ notification permission request and battery-settings shortcut.
+          - Existing Native Protocol v1 Host/Speaker upload, download, readiness and scheduled play/pause flow.
 
-          ### Limitations
-          - One active shared track; full queue, seek and track replacement controls are not included.
-          - Background playback service, lock-screen controls, reconnect/resume and QR invitations are not included.
-          - Scheduling uses an estimated server-to-device wall-clock offset. It is not a hardware presentation-time guarantee.
-          - Physical-device acoustic synchronization, drift, dropout and battery testing have not yet been validated.
-          - The room service keeps room state and uploaded media in process memory; a service restart clears active rooms and files.
-          - iOS client is not included.
+          ### Background behavior and limitations
+          - Dismissing the app from Recents does not stop the explicitly started service.
+          - Users should allow notifications and set Battery usage to Unrestricted. Xiaomi/Redmi devices may additionally require Autostart and No restrictions in Battery saver.
+          - Android cannot guarantee an app will never be force-stopped, killed by an OEM task manager, or disconnected from the network.
+          - Native Protocol v1 has no resumable session credentials. After process death or lost room connection, users must reopen and reconnect; an active Host room may be lost.
+          - Physical-device background endurance, battery use and acoustic synchronization still require testing.
 
-          ### Compatibility and testing
-          - Minimum Android version: Android 8.0 (API 26).
-          - Build type: debug APK; this is not a stable production-signed build.
-          - GitHub Actions runs Android unit tests and assembles the debug APK.
+          ### Compatibility
+          - Minimum Android: 8.0 (API 26).
+          - Build: debug APK; not production-signed.
           - Maximum encoded audio file size: 40 MiB.
-
-          Test on two physical Android devices. Do not interpret a successful build or scheduled command as proof of acoustic synchronization.
           EOF
           gh release create "$TAG" \
             "app/build/outputs/apk/debug/app-debug.apk" \

@@ -19,13 +19,16 @@ import okhttp3.Response
 import okhttp3.WebSocket
 import okhttp3.WebSocketListener
 import java.util.UUID
+import java.util.concurrent.TimeUnit
 
 enum class NativeConnectionState { DISCONNECTED, CONNECTING, NEGOTIATING, READY, IN_ROOM, FAILED }
 
 class NativeSignalingClient(
     private val endpoint: String = BuildConfig.SIGNALING_URL,
     private val appVersion: String = BuildConfig.VERSION_NAME,
-    private val httpClient: OkHttpClient = OkHttpClient(),
+    private val httpClient: OkHttpClient = OkHttpClient.Builder()
+        .pingInterval(20, TimeUnit.SECONDS)
+        .build(),
 ) {
     private val _connectionState = MutableStateFlow(NativeConnectionState.DISCONNECTED)
     val connectionState = _connectionState.asStateFlow()
