@@ -7,7 +7,7 @@
 > A multi-device listening experience. Lite is the current product; native Android and iOS apps are the next development stream.
 
 **Website:** https://syncmp3.vercel.app  
-**Lite:** https://syncmp3.vercel.app/browser  
+**Lite:** https://syncmp3.vercel.app/browser (existing route retained)  
 **Repository:** https://github.com/Shreyas-patil07/Sync-in-it
 
 ## Product direction
@@ -61,7 +61,7 @@ VITE_SIGNALING_URL=ws://localhost:8787/signal
 
 - `frontend/` — active website and Lite UI.
 - `browser-signaling/` — active Node.js room/signaling and media service.
-- `docs/Browser_Studio.md` — current architecture, deployment and validation notes.
+- `docs/Lite.md` — current product architecture, deployment and validation notes.
 - `docs/future/Native_Android_iOS_Apps.md` — next mobile development stream.
 - `android/` — retired Android/LiveKit prototype retained as historical reference only; it is not part of the active build or release pipeline.
 - `sim/`, `core/`, and `tools/` — engineering/simulation material; the Python simulator is not a server backend and is not deployed.
