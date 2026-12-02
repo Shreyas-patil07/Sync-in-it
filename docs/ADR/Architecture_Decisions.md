@@ -412,22 +412,39 @@ These records consolidate decisions and open questions from [docs/System Structu
 **Consequences:** Retry policy and presence semantics are testable without Android UI. Backend availability remains optional and isolated from audio timing.
 
 
-## ADR-033 — Browser Studio is the active product; native clients are the next stream
+## ADR-033 — Lite is the active product; native clients are the next stream
 
 **Status:** Accepted  
 **Date:** 2 December 2026  
 **Supersedes:** The Python/FastAPI + LiveKit cloud-client architecture and its active deployment/release assumptions.
 
-**Context:** The repository contains multiple incompatible product directions. The deployed primary Render service now runs the Node.js BeatSync room server used by Browser Studio, while README, website copy, CI workflows and Android/backend documentation still described the former FastAPI + LiveKit system as current. That split creates broken instructions: the old Android client calls routes that the Node room server does not provide.
+**Context:** The repository contains multiple incompatible product directions. The deployed primary Render service now runs the Node.js BeatSync room server used by Lite, while README, website copy, CI workflows and Android/backend documentation still described the former FastAPI + LiveKit system as current. That split creates broken instructions: the old Android client calls routes that the Node room server does not provide.
 
 **Decision:**
 
-1. Make Browser Studio the sole current primary product stream. Its active stack is the React/TypeScript/Vite frontend and the Node.js room service in `browser-signaling/`, deployed to Vercel and Render respectively.
+1. Make Lite the sole current primary product stream. Its active stack is the React/TypeScript/Vite frontend and the Node.js room service in `browser-signaling/`, deployed to Vercel and Render respectively.
 2. Retire the Python/FastAPI session/media service and LiveKit-based Android cloud client. Remove the FastAPI backend source, its LiveKit publisher/tests and automated workflows that build or release that client. The primary Render service must not require LiveKit credentials or expose the old Android API.
 3. Keep the old Android project and its detailed test/release notes only as clearly labelled historical reference. Do not build, publish, deploy or extend it as the current product.
 4. Retain the Python simulator under `sim/` only as an offline engineering tool. It is not a web backend or deployment dependency.
 5. Make native Android and iOS clients the next primary development stream. Start fresh with Kotlin/Jetpack Compose and Swift/SwiftUI, using MediaCodec/AVFoundation, AudioTrack/AVAudioEngine, platform timing APIs, native networking, local cache and QR scanning as documented in the native-app plan.
-6. Before implementing mobile networking, decide and document the versioned mobile protocol and whether it can use the existing Node room service or needs a separate API. Browser Studio's observable room and playback behavior is a reference, but its current server is not assumed to be a mobile API.
+6. Before implementing mobile networking, decide and document the versioned mobile protocol and whether it can use the existing Node room service or needs a separate API. Lite's observable room and playback behavior is a reference, but its current server is not assumed to be a mobile API.
 7. Do not claim sample-accurate or acoustically synchronized playback without physical-device measurements. Software readiness and scheduled timestamps are not acoustic evidence.
 
 **Consequences:** The active deployment and public documentation have one coherent product direction. Old Android APKs and the old backend source are no longer supported. The next native apps can be designed without carrying the previous LiveKit architecture or undocumented API coupling forward. Browser scheduling and native audio scheduling remain distinct implementations that must be validated independently.
+
+
+## ADR-034 — Rename Browser Studio to Lite
+
+**Status:** Accepted  
+**Date:** 2 December 2026
+
+**Context:** The current browser-based product has been promoted to the main product stream and needs a concise product name that is distinct from its implementation platform. “Browser Studio” described how it ran rather than the product identity.
+
+**Decision:**
+1. Rename the user-facing product to **Lite** (full product identity: **Sync In It Lite**).
+2. Use “Lite” across the website navigation, page titles, product copy, README and current architecture/product-direction documents.
+3. Keep `/browser` as the route for now to preserve existing bookmarks and shared URLs. The product route can be reconsidered separately after traffic/link migration is planned.
+4. Retain `frontend/src/browser/`, the `browser-signaling/` service directory and the historical `docs/Browser_Studio.md` filename as internal/backward-compatible identifiers. The canonical documentation is `docs/Lite.md`.
+5. Do not rename the BeatSync-derived engine or imply that the internal engine was rewritten; this decision changes the product name and public-facing copy only.
+
+**Consequences:** Lite is the single public product name for the active browser application. Existing links and deployment configuration continue to work without route or service disruption. The next major development stream remains native Android and iOS.
