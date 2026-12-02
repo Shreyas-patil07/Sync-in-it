@@ -2,7 +2,7 @@
 
 This file lists third-party software, fonts and reference material connected to Sync In It, with their licenses. Licenses were recorded from upstream at the time of writing. **Verify the license of the exact version before each release**, and update this file in the same change that adds or upgrades a dependency.
 
-Last updated: 2 November 2026.
+Last updated: 3 December 2026.
 
 ## 1. Referenced in the repository today
 
@@ -15,6 +15,7 @@ Last updated: 2 November 2026.
 | @vitejs/plugin-react | Frontend build | MIT | Development dependency |
 | @types/react, @types/react-dom | Type definitions | MIT | Development dependencies |
 | Inter, Outfit, DM Mono | Frontend fonts | SIL Open Font License 1.1 | Loaded from Google Fonts at runtime, not stored in this repository |
+| Geist Sans, Geist Mono | Native Android app typography | SIL Open Font License 1.1 | Static TTF weights bundled from the official Vercel Geist repository; license copied to mobile/android/third_party/GEIST_OFL.txt |
 | setuptools (>=68) | Python simulator package build backend | MIT | Build-time dependency only; no simulator runtime dependency |
 
 ## 2. Planned dependencies (not yet in the repository)
