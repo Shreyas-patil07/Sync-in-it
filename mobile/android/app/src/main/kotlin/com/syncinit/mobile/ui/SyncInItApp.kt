@@ -377,16 +377,16 @@ fun SyncInItApp(viewModel: SyncInItViewModel = viewModel()) {
                 val density = LocalDensity.current
                 val centerX = maxWidth / 2
                 val centerY = maxHeight / 2
-                val logoSize = androidx.compose.ui.unit.lerp(84.dp, 26.dp, introProgress)
+                val logoSize = androidx.compose.ui.unit.lerp(210.dp, 26.dp, introProgress)
                 val logoX = androidx.compose.ui.unit.lerp(0.dp, 35.dp - centerX, introProgress)
-                val logoY = androidx.compose.ui.unit.lerp(-38.dp, 37.dp - centerY, introProgress)
+                val logoY = androidx.compose.ui.unit.lerp(-51.dp, 37.dp - centerY, introProgress)
                 val textX = androidx.compose.ui.unit.lerp(
                     0.dp,
                     58.dp + introWordmarkWidth / 2 - centerX,
                     introProgress,
                 )
-                val textY = androidx.compose.ui.unit.lerp(54.dp, 37.dp - centerY, introProgress)
-                val textSize = androidx.compose.ui.unit.lerp(34.sp, 19.sp, introProgress)
+                val textY = androidx.compose.ui.unit.lerp(120.dp, 37.dp - centerY, introProgress)
+                val textSize = androidx.compose.ui.unit.lerp(59.5.sp, 19.sp, introProgress)
 
                 Box(
                     modifier = Modifier
