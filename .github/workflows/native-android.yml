@@ -53,34 +53,43 @@ jobs:
           else
             TAG="native-android-v0.1.0-preview.1"
           fi
+          VERSION="${TAG#native-android-v}"
           NOTES_FILE="$RUNNER_TEMP/native-android-release-notes.md"
           cat > "$NOTES_FILE" <<'EOF'
-          ## Preview build
+          ## Native Android 0.2.0 Preview 1
 
-          This is an early native Android preview for testing the new Kotlin + Jetpack Compose client and Native Protocol v1 connection flow.
+          This preview adds the first native shared-audio playback path on top of Native Protocol v1.
 
           ### Included
-          - Native WebSocket connection to the Sync In It native v1 endpoint.
-          - Protocol v1 handshake and required-capability validation.
-          - Create room as Host, join as Speaker, and leave room.
-          - Basic connection state and error reporting.
+          - Native Kotlin + Jetpack Compose Android app.
+          - Native v1 WebSocket handshake, Host room creation and Speaker joining.
+          - Android system document picker for selecting a local audio file.
+          - Host upload to the Node.js room service using the room Host token.
+          - Speaker download to app-local cache with file-size and response validation.
+          - Local decoding and playback preparation using AndroidX Media3 ExoPlayer.
+          - Track readiness reported after the local player reaches STATE_READY.
+          - NTP-style clock probes, lowest-RTT sample selection and server clock quality reporting.
+          - Host play/pause requests and scheduled play/pause event handling.
 
-          ### Not included
-          - Audio file selection, upload or download.
-          - Audio decoding or Oboe playback.
-          - Clock estimation, audio-clock mapping or synchronized playback.
-          - QR invitations, reconnect/resume credentials or iOS support.
+          ### Limitations
+          - One active shared track; full queue, seek and track replacement controls are not included.
+          - Background playback service, lock-screen controls, reconnect/resume and QR invitations are not included.
+          - Scheduling uses an estimated server-to-device wall-clock offset. It is not a hardware presentation-time guarantee.
+          - Physical-device acoustic synchronization, drift, dropout and battery testing have not yet been validated.
+          - The room service keeps room state and uploaded media in process memory; a service restart clears active rooms and files.
+          - iOS client is not included.
 
           ### Compatibility and testing
           - Minimum Android version: Android 8.0 (API 26).
           - Build type: debug APK; this is not a stable production-signed build.
-          - CI runs Android unit tests and assembles the APK. Physical-device audio synchronization has not been validated.
+          - GitHub Actions runs Android unit tests and assembles the debug APK.
+          - Maximum encoded audio file size: 40 MiB.
 
-          Do not use this preview to assess audio synchronization. The current milestone verifies native networking and room lifecycle only.
+          Test on two physical Android devices. Do not interpret a successful build or scheduled command as proof of acoustic synchronization.
           EOF
           gh release create "$TAG" \
             "app/build/outputs/apk/debug/app-debug.apk" \
             --target "$GITHUB_SHA" \
-            --title "Sync In It Native Android ${TAG}" \
+            --title "Sync In It Native Android $VERSION" \
             --notes-file "$NOTES_FILE" \
             --prerelease
