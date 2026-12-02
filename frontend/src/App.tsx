@@ -44,7 +44,15 @@ function Eyebrow({ children }: { children: ReactNode }) {
 }
 
 function Arrow({ diagonal = false }: { diagonal?: boolean }) {
-  return <span className="arrow-symbol" aria-hidden="true">{diagonal ? '↗' : '→'}</span>;
+  return <svg
+    className={`arrow-symbol${diagonal ? ' arrow-diagonal' : ''}`}
+    viewBox="0 0 20 20"
+    aria-hidden="true"
+  >
+    {diagonal
+      ? <path d="M6 14 14 6M7 6h7v7" />
+      : <path d="M3.5 10h12m-5-5 5 5-5 5" />}
+  </svg>;
 }
 
 function Brand({ compact = false }: { compact?: boolean }) {
@@ -80,7 +88,7 @@ function Hero({ navigate }: { navigate: (page: NavigablePage) => void }) {
         <h1 id="hero-title">Listen together.<br /><span className="hero-gradient">Stay on the same timeline.</span></h1>
         <p className="hero-lede">Sync In It is building a multi-device listening experience. Lite is the current product: one shared audio source, browser-side decoding, room-based playback scheduling and per-device controls.</p>
         <div className="hero-actions">
-          <button className="button button-primary" onClick={() => navigate('lite')}>Open Lite <Arrow /></button>
+          <button className="button button-open-lite" onClick={() => navigate('lite')}>Open Lite <Arrow /></button>
           <a className="button button-secondary" href={LITE_DOC} target="_blank" rel="noreferrer">Explore how it works <Arrow diagonal /></a>
         </div>
         <div className="hero-status"><span className="status-point" /><span>Lite · Active development</span><span className="status-separator">·</span><span>Native Android + iOS next</span></div>
@@ -199,7 +207,7 @@ function Home({ navigate }: { navigate: (page: NavigablePage) => void }) {
         <h2>Open a room. Bring your devices.</h2>
         <p>Launch Lite to create a room, invite Speakers and explore the shared listening experience.</p>
         <div className="closing-actions">
-          <button className="button button-light" onClick={() => navigate('lite')}>Open Lite <Arrow /></button>
+          <button className="button button-open-lite" onClick={() => navigate('lite')}>Open Lite <Arrow /></button>
           <a className="button button-outline-light" href={MOBILE_DOC} target="_blank" rel="noreferrer">Native app roadmap</a>
         </div>
       </div>
@@ -216,7 +224,7 @@ function LegacyPage({ navigate }: { navigate: (page: NavigablePage) => void }) {
       <p>The previous Android cloud client depended on the retired Python/FastAPI + LiveKit backend. That backend is no longer deployed. Existing APKs are historical artifacts and should not be treated as current product downloads.</p>
       <div className="download-warning"><b>Use the current product</b><p>Lite is the active Sync In It experience. Native Android and iOS applications are planned as the next development stream.</p></div>
       <div className="hero-actions">
-        <button className="button button-primary" onClick={() => navigate('lite')}>Open Lite <Arrow /></button>
+        <button className="button button-open-lite" onClick={() => navigate('lite')}>Open Lite <Arrow /></button>
         <a className="button button-secondary" href={MOBILE_DOC} target="_blank" rel="noreferrer">View native app plan <Arrow diagonal /></a>
       </div>
     </section>
