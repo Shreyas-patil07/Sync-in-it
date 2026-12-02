@@ -900,6 +900,14 @@ function handleMessage(socket, message) {
       trackPositionSeconds: 0,
       serverTimeToExecute: Date.now(),
     };
+    for (const member of roomMembers(context.room)) {
+      clients.get(member)?.loadedTracks.delete(trackId);
+    }
+    broadcast(context.room, {
+      type: 'track-readiness',
+      trackId,
+      peers: roomPeers(context.room),
+    });
     broadcast(context.room, { type: 'track-selected', trackId });
     send(socket, { type: 'ack', requestId });
     return;
