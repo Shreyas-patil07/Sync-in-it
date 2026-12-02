@@ -75,7 +75,7 @@ jobs:
           Do not use this preview to assess audio synchronization. The current milestone verifies native networking and room lifecycle only.
           EOF
           gh release create "$TAG" \
-            "mobile/android/app/build/outputs/apk/debug/app-debug.apk" \
+            "app/build/outputs/apk/debug/app-debug.apk" \
             --target "$GITHUB_SHA" \
             --title "Sync In It Native Android ${TAG}" \
             --notes-file "$NOTES_FILE" \
