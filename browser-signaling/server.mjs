@@ -508,6 +508,52 @@ function handleMessage(socket, message) {
   }
   const requestId = typeof message.requestId === 'string' ? message.requestId : undefined;
 
+  if (client.transport === 'native-v1') {
+    if (!client.handshakeComplete) {
+      if (message.type !== 'hello') {
+        sendError(socket, 'hello_required', 'Negotiate protocol v1 before sending room commands.', requestId);
+        return;
+      }
+      const platform = message.platform;
+      const appVersion = typeof message.appVersion === 'string' ? message.appVersion.trim().slice(0, 64) : '';
+      if (message.protocolVersion !== 1 || !['android', 'ios'].includes(platform) || !appVersion) {
+        send(socket, {
+          type: 'error',
+          code: 'protocol_version_unsupported',
+          message: 'This client must use protocol v1 and identify as Android or iOS.',
+          supportedVersions: [1],
+          requestId,
+        });
+        socket.close(1002, 'Unsupported native protocol');
+        return;
+      }
+
+      client.handshakeComplete = true;
+      client.platform = platform;
+      client.appVersion = appVersion;
+      send(socket, {
+        type: 'hello-ack',
+        requestId,
+        protocolVersion: 1,
+        platform,
+        peerId: client.peerId,
+        serverTime: Date.now(),
+        capabilities: ['rooms', 'shared-audio', 'scheduled-playback', 'ntp-clock', 'chat'],
+        limits: {
+          maxSpeakers: MAX_SPEAKERS,
+          maxTrackBytes: MAX_TRACK_BYTES,
+          maxRoomBytes: MAX_ROOM_BYTES,
+          maxMessageBytes: MAX_MESSAGE_BYTES,
+        },
+      });
+      return;
+    }
+    if (message.type === 'hello') {
+      sendError(socket, 'already_negotiated', 'Protocol v1 has already been negotiated.', requestId);
+      return;
+    }
+  }
+
   if (message.type === 'create-room') {
     if (client.roomCode) {
       sendError(socket, 'already_in_room', 'Leave the current room before creating another.', requestId);
@@ -808,7 +854,9 @@ function shutdown() {
 
 server.on('upgrade', (request, socket, head) => {
   const pathname = new URL(request.url ?? '/', 'http://localhost').pathname;
-  if (pathname !== '/signal' || !allowedOrigin(request.headers.origin)) {
+  const browserEndpoint = pathname === '/signal' && allowedOrigin(request.headers.origin);
+  const nativeEndpoint = pathname === '/signal/native/v1' && !request.headers.origin;
+  if (!browserEndpoint && !nativeEndpoint) {
     socket.write('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');
     socket.destroy();
     return;
@@ -817,8 +865,14 @@ server.on('upgrade', (request, socket, head) => {
 });
 
 webSocketServer.on('connection', (socket, request) => {
+  const requestPath = new URL(request.url ?? '/', 'http://localhost').pathname;
+  const transport = requestPath === '/signal/native/v1' ? 'native-v1' : 'browser';
   const client = {
     socket,
+    transport,
+    handshakeComplete: transport === 'browser',
+    platform: transport === 'browser' ? 'web' : null,
+    appVersion: null,
     peerId: randomUUID(),
     roomCode: null,
     role: null,
@@ -834,7 +888,7 @@ webSocketServer.on('connection', (socket, request) => {
   client.alive = true;
   clients.set(socket, client);
   socket.on('pong', () => { client.alive = true; });
-  send(socket, { type: 'connected', peerId: client.peerId });
+  if (transport === 'browser') send(socket, { type: 'connected', peerId: client.peerId });
   socket.on('message', (raw) => {
     try { handleMessage(socket, JSON.parse(raw.toString())); }
     catch { sendError(socket, 'invalid_json', 'The signaling message must contain valid JSON.'); }
