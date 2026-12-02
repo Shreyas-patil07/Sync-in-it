@@ -26,5 +26,6 @@
     "postcss": "^8.5.6",
     "tailwindcss": "^4.1.18",
     "typescript": "^5.9.3"
-  }
+  },
+  "description": "Next.js App Router frontend for Sync In It Lite"
 }
