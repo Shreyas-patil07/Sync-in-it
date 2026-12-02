@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import Image from "next/image";
 import Link from "next/link";
-import { ArrowUpRight, Github } from "lucide-react";
+import { ArrowUpRight, GitBranch } from "lucide-react";
 
 const REPOSITORY = "https://github.com/Shreyas-patil07/Sync-in-it";
 const NATIVE_PLAN = REPOSITORY + "/blob/main/docs/future/Native_Android_iOS_Apps.md";
@@ -30,7 +30,7 @@ export function SiteHeader() {
             Native apps <ArrowUpRight size={13} aria-hidden="true" />
           </a>
           <a className="nav-source nav-github" href={REPOSITORY} target="_blank" rel="noreferrer">
-            <Github size={15} aria-hidden="true" /> GitHub
+            <GitBranch size={15} aria-hidden="true" /> GitHub
           </a>
         </nav>
       </header>
