@@ -1,6 +1,6 @@
 # Native Android and iOS Applications
 
-**Status:** Native Android foundation started; native iOS implementation not started.  
+**Status:** Android audio vertical slice in active development; native iOS implementation not started.  
 **Relationship:** Lite remains the active browser product. Android is the current native implementation stream; iOS follows against the same protocol.  
 **Scope:** Dedicated native Android and iOS clients.
 
@@ -16,56 +16,60 @@ The retired Python/FastAPI + LiveKit system is not a foundation or dependency. T
 |---|---|---|
 | Language | Kotlin | Swift |
 | UI | Jetpack Compose | SwiftUI |
-| Audio decoding | MediaCodec | AVFoundation |
-| Audio output | Oboe (AAudio; OpenSL ES fallback) | AVAudioEngine + AVAudioPlayerNode |
-| Audio scheduling | Oboe stream timestamps + sample-frame scheduling | AVAudioTime host-clock scheduling |
+| Audio decoding | Android platform codecs through Media3 | AVFoundation |
+| Audio output | Android Media3 / platform audio output; native Oboe comparison remains a later measured experiment | AVAudioEngine + AVAudioPlayerNode |
+| Audio scheduling | Server-clock mapping and scheduled ExoPlayer commands; hardware timestamp accuracy still unverified | AVAudioTime host-clock scheduling |
 | Networking | OkHttp / WebSocket | URLSession |
 | Local cache | App cache | FileManager |
 | QR scanner | CameraX / ML Kit | Vision / AVFoundation |
 
-## Implemented Android foundation
+## Implemented Android foundation and first audio slice
 
 Source: [mobile/android](../../mobile/android/README.md)  
 Wire contract: [Native Protocol v1](../../protocol/native-v1.md)
 
 Implemented:
 - Standalone Gradle project isolated from the retired Android/LiveKit code.
-- Kotlin + Jetpack Compose launch screen.
-- OkHttp WebSocket connection to /signal/native/v1.
-- Mandatory hello handshake and protocol/capability checks.
+- Kotlin + Jetpack Compose application and Native Protocol v1 handshake.
 - Host room creation, Speaker room joining and leave-room.
-- Basic server error handling, connection state and protocol parser unit tests.
-- Android GitHub Actions job to run unit tests and assemble the debug APK.
+- System document picker for selecting an audio file without broad storage permissions.
+- Host HTTP upload using the room Host token and Speaker download into an app-local cache.
+- Local Media3/Android codec playback preparation.
+- Readiness notification only after the local media player reports STATE_READY.
+- Four-timestamp clock probes, selected RTT/offset and server clock quality reports.
+- Host play/pause requests and per-device scheduled event handling.
+- Android GitHub Actions tests and debug APK assembly.
 
-Not implemented: audio file selection or transfer, decoding, Oboe output, clock estimation, audio-clock mapping, scheduled native playback, invitations, reconnect/resume and iOS.
+Not implemented: full multi-track queue/seek, background playback service, lock-screen/media-session integration, invitations, robust reconnect/resume, physical acoustic validation and iOS.
 
 ## Design constraints
 
 - Keep protocol/session state independent of audio output.
-- Keep network, file I/O, decoding, logging and allocations out of the real-time audio callback.
-- Use callback-driven, bounded audio buffers; do not poll continuously or hold unnecessary wake locks.
-- Treat server time and device audio-host time as different clock domains. Measure and maintain a mapping; never pass Unix epoch milliseconds directly to Oboe or AVAudioTime.
-- A client reports a track ready only when both decoding and its output pipeline are prepared.
-- Do not claim acoustic synchronization from a successful connection, matching timestamp or room join.
+- Keep network and file I/O off the UI thread and out of any real-time audio callback.
+- Use the OS audio stack; do not add a custom PCM engine or Oboe bridge before a measured need exists.
+- Treat server wall-clock time and device monotonic/audio-host time as different clock domains. Maintain a mapping and never pass Unix epoch milliseconds directly into a native audio scheduling API.
+- A client reports a track ready only after local decoder/player preparation completes.
+- Do not claim acoustic synchronization from a successful connection, matching schedule timestamp or player state.
+- Keep test runs foregrounded with the screen awake until a foreground playback service and power lifecycle are implemented.
 
-## Remaining decisions before audio implementation
+## Remaining decisions
 
-1. Supported formats/codecs, sample rates, channel layouts and maximum locally cached bytes.
-2. Whether both platforms expose identical Host and Speaker capabilities.
-3. Clock-offset filtering and the mapping from server epoch time to each audio engine's monotonic clock.
-4. Minimum supported Android/iOS versions and background playback policy.
-5. Scoped room-join credentials, token lifetime, reconnect and abuse protection. The current no-Origin WebSocket routing rule is not authentication.
-6. LAN/offline behavior versus cloud-only session behavior.
-7. Physical-device acceptance criteria for acoustic skew, drift, underruns, battery use and thermals.
+1. Whether the one-active-track vertical slice meets the first physical two-device acceptance gate.
+2. Clock-offset filtering and a higher-resolution mapping from server wall time to the Android audio presentation clock.
+3. Whether Media3/AudioTrack meets the required p95 acoustic skew and drift targets before evaluating Oboe/AAudio.
+4. Background audio, foreground-service, wake-lock and media-session lifecycle.
+5. Scoped room-join credentials, token lifetime, reconnect and abuse protection.
+6. Media cache retention, maximum cached bytes and multi-track queue semantics.
+7. Cross-platform Host/Speaker feature parity and physical-device acceptance criteria.
 
 ## Delivery order
 
-1. **Android networking and room lifecycle** — implemented as the initial foundation; verify with the CI build and real devices.
-2. **Android audio vertical slice** — upload/download one supported file, decode locally, report genuine readiness, estimate clock offset, map to the audio clock, and schedule play/pause.
+1. **Android networking and room lifecycle** — implemented and CI-verified.
+2. **Android audio vertical slice** — implemented as the current first pass; physical validation and timing refinement remain.
 3. **Cross-device validation** — Android Host + Android Speaker, then cross-platform Android/iOS interoperability.
 4. **Native iOS client** — SwiftUI, URLSession and AVFoundation, using the same protocol fixtures.
-5. **Reliability and efficiency** — reconnect policy, cache limits, battery/thermal profiling and longer-duration drift tests.
-6. Expand to queue controls and multi-Speaker behavior after the basic Host/Speaker path passes.
+5. **Reliability and efficiency** — reconnect policy, cache limits, foreground audio lifecycle, battery/thermal profiling and longer-duration drift tests.
+6. Expand to queue controls and multi-Speaker behavior after the first Host/Speaker playback gate passes.
 
 ## Validation gate
 

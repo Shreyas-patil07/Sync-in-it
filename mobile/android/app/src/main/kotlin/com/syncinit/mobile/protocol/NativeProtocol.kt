@@ -3,16 +3,27 @@ package com.syncinit.mobile.protocol
 
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.longOrNull
 import kotlinx.serialization.json.put
 
 const val NATIVE_PROTOCOL_VERSION = 1
 const val NATIVE_PLATFORM = "android"
 val REQUIRED_NATIVE_CAPABILITIES = setOf("rooms", "shared-audio", "scheduled-playback", "ntp-clock")
+
+data class NativeTrack(
+    val id: String,
+    val name: String,
+    val url: String,
+    val contentType: String,
+    val sizeBytes: Long,
+)
 
 data class NativeServerEvent(
     val type: String,
@@ -27,6 +38,16 @@ data class NativeServerEvent(
     val roomCode: String? = null,
     val hostToken: String? = null,
     val snapshot: JsonObject? = null,
+    val track: NativeTrack? = null,
+    val tracks: List<NativeTrack> = emptyList(),
+    val trackId: String? = null,
+    val trackPositionSeconds: Double? = null,
+    val serverTimeToExecute: Long? = null,
+    val t0: Long? = null,
+    val t1: Long? = null,
+    val t2: Long? = null,
+    val readyPeers: Int? = null,
+    val totalPeers: Int? = null,
     val raw: JsonObject,
 )
 
@@ -59,16 +80,56 @@ object NativeProtocol {
         put("requestId", requestId)
     }
 
+    fun trackReady(trackId: String) = buildJsonObject {
+        put("type", "track-ready")
+        put("trackId", trackId)
+    }
+
+    fun playRequest(trackId: String, positionSeconds: Double, requestId: String) = buildJsonObject {
+        put("type", "play-request")
+        put("requestId", requestId)
+        put("trackId", trackId)
+        put("trackPositionSeconds", positionSeconds.coerceAtLeast(0.0))
+    }
+
+    fun pauseRequest(requestId: String) = buildJsonObject {
+        put("type", "pause-request")
+        put("requestId", requestId)
+    }
+
+    fun ntpProbe(t0: Long, requestId: String) = buildJsonObject {
+        put("type", "ntp-probe")
+        put("requestId", requestId)
+        put("t0", t0)
+    }
+
+    fun ntpQuality(rttMs: Double, offsetMs: Double) = buildJsonObject {
+        put("type", "ntp-quality")
+        put("rttMs", rttMs.coerceAtLeast(0.0))
+        put("offsetMs", offsetMs)
+    }
+
     fun encode(message: JsonObject): String = message.toString()
 
     fun parseServerEvent(raw: String): NativeServerEvent? = runCatching {
         val value = json.parseToJsonElement(raw).jsonObject
         fun string(name: String) = value[name]?.jsonPrimitive?.contentOrNull
-        fun integer(name: String) = string(name)?.toIntOrNull()
-        fun long(name: String) = string(name)?.toLongOrNull()
-        val capabilities = (value["capabilities"] as? JsonArray)
-            ?.mapNotNull { runCatching { it.jsonPrimitive.contentOrNull }.getOrNull() }
-            ?.toSet().orEmpty()
+        fun integer(name: String) = value[name]?.jsonPrimitive?.longOrNull?.toInt()
+        fun long(name: String) = value[name]?.jsonPrimitive?.longOrNull
+        fun double(name: String) = value[name]?.jsonPrimitive?.doubleOrNull
+
+        val snapshot = value["snapshot"] as? JsonObject
+        val tracks = (snapshot?.get("tracks") as? JsonArray)
+            ?.mapNotNull(::parseTrack)
+            .orEmpty()
+        val trackId = string("trackId")
+        val peers = value["peers"] as? JsonArray
+        val readyPeers = if (peers != null && trackId != null) {
+            peers.count { peer ->
+                val readyIds = (peer as? JsonObject)?.get("readyTrackIds") as? JsonArray
+                readyIds?.any { it.jsonPrimitive.contentOrNull == trackId } == true
+            }
+        } else null
 
         NativeServerEvent(
             type = string("type") ?: return null,
@@ -79,11 +140,36 @@ object NativeProtocol {
             platform = string("platform"),
             peerId = string("peerId"),
             serverTime = long("serverTime"),
-            capabilities = capabilities,
-            roomCode = value["snapshot"]?.jsonObject?.get("roomCode")?.jsonPrimitive?.contentOrNull,
+            capabilities = (value["capabilities"] as? JsonArray)
+                ?.mapNotNull { runCatching { it.jsonPrimitive.contentOrNull }.getOrNull() }
+                ?.toSet().orEmpty(),
+            roomCode = snapshot?.get("roomCode")?.jsonPrimitive?.contentOrNull,
             hostToken = string("hostToken"),
-            snapshot = value["snapshot"] as? JsonObject,
+            snapshot = snapshot,
+            track = parseTrack(value["track"]),
+            tracks = tracks,
+            trackId = trackId,
+            trackPositionSeconds = double("trackPositionSeconds"),
+            serverTimeToExecute = long("serverTimeToExecute"),
+            t0 = long("t0"),
+            t1 = long("t1"),
+            t2 = long("t2"),
+            readyPeers = readyPeers,
+            totalPeers = peers?.size,
             raw = value,
         )
     }.getOrNull()
+
+    private fun parseTrack(element: JsonElement?): NativeTrack? {
+        val value = element as? JsonObject ?: return null
+        return runCatching {
+            NativeTrack(
+                id = value["id"]?.jsonPrimitive?.contentOrNull ?: return null,
+                name = value["name"]?.jsonPrimitive?.contentOrNull ?: "Audio track",
+                url = value["url"]?.jsonPrimitive?.contentOrNull ?: return null,
+                contentType = value["contentType"]?.jsonPrimitive?.contentOrNull ?: "audio/octet-stream",
+                sizeBytes = value["size"]?.jsonPrimitive?.longOrNull ?: 0L,
+            )
+        }.getOrNull()
+    }
 }

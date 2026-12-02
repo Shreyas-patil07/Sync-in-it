@@ -31,6 +31,17 @@ class NativeProtocolTest {
     }
 
     @Test
+    fun playbackRequestsMatchNativeV1WireContract() {
+        val ready = NativeProtocol.trackReady("track-1")
+        val play = NativeProtocol.playRequest("track-1", 2.5, "play-id")
+        val pause = NativeProtocol.pauseRequest("pause-id")
+        assertEquals("track-ready", ready["type"]?.jsonPrimitive?.content)
+        assertEquals("play-request", play["type"]?.jsonPrimitive?.content)
+        assertEquals("2.5", play["trackPositionSeconds"]?.jsonPrimitive?.content)
+        assertEquals("pause-request", pause["type"]?.jsonPrimitive?.content)
+    }
+
+    @Test
     fun parsesHandshakeCapabilities() {
         val event = NativeProtocol.parseServerEvent(
             """{"type":"hello-ack","requestId":"hello-id","protocolVersion":1,"platform":"android","peerId":"peer-1","serverTime":1796220000000,"capabilities":["rooms","shared-audio","scheduled-playback","ntp-clock"]}""",
@@ -42,12 +53,38 @@ class NativeProtocolTest {
     }
 
     @Test
-    fun parsesRoomCreatedSnapshot() {
+    fun parsesRoomCreatedSnapshotAndTrackQueue() {
         val event = NativeProtocol.parseServerEvent(
-            """{"type":"room-created","requestId":"create-id","hostToken":"secret-token","snapshot":{"roomCode":"ABCD2345"}}""",
+            """{"type":"room-created","requestId":"create-id","hostToken":"secret-token","snapshot":{"roomCode":"ABCD2345","tracks":[{"id":"track-1","name":"song.mp3","url":"https://example.test/song","contentType":"audio/mpeg","size":1234}]}}""",
         )
         assertEquals("ABCD2345", event?.roomCode)
         assertEquals("secret-token", event?.hostToken)
+        assertEquals("track-1", event?.tracks?.firstOrNull()?.id)
+        assertEquals(1234L, event?.tracks?.firstOrNull()?.sizeBytes)
+    }
+
+    @Test
+    fun parsesTrackAndScheduledPlaybackEvents() {
+        val trackAdded = NativeProtocol.parseServerEvent(
+            """{"type":"track-added","track":{"id":"track-2","name":"mix.ogg","url":"https://example.test/mix","contentType":"audio/ogg","size":456}}""",
+        )
+        assertEquals("track-2", trackAdded?.track?.id)
+        val scheduled = NativeProtocol.parseServerEvent(
+            """{"type":"schedule-play","trackId":"track-2","trackPositionSeconds":1.25,"serverTimeToExecute":1796220001000}""",
+        )
+        assertEquals("track-2", scheduled?.trackId)
+        assertEquals(1.25, scheduled?.trackPositionSeconds ?: -1.0, 0.0001)
+        assertEquals(1796220001000L, scheduled?.serverTimeToExecute)
+    }
+
+    @Test
+    fun parsesNtpResponseTimestamps() {
+        val event = NativeProtocol.parseServerEvent(
+            """{"type":"ntp-response","requestId":"clock-1","t0":1000,"t1":1010,"t2":1011}""",
+        )
+        assertEquals(1000L, event?.t0)
+        assertEquals(1010L, event?.t1)
+        assertEquals(1011L, event?.t2)
     }
 
     @Test

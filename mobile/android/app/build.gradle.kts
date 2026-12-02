@@ -8,6 +8,8 @@ plugins {
 }
 val signalingUrl = providers.gradleProperty("syncInItSignalingUrl")
     .orElse("wss://sync-in-it.onrender.com/signal/native/v1").get()
+val mediaBaseUrl = providers.gradleProperty("syncInItMediaBaseUrl")
+    .orElse("https://sync-in-it.onrender.com").get()
 
 android {
     namespace = "com.syncinit.mobile"
@@ -19,6 +21,7 @@ android {
         versionCode = 1
         versionName = "0.1.0-preview.1"
         buildConfigField("String", "SIGNALING_URL", "\"$signalingUrl\"")
+        buildConfigField("String", "MEDIA_BASE_URL", "\"$mediaBaseUrl\"")
     }
     buildFeatures { compose = true; buildConfig = true }
     compileOptions {
@@ -42,6 +45,7 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.9.0")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
+    implementation("androidx.media3:media3-exoplayer:1.11.1")
     testImplementation("junit:junit:4.13.2")
     debugImplementation("androidx.compose.ui:ui-tooling")
 }

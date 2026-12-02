@@ -102,6 +102,18 @@ class NativeSignalingClient(
     }
 
     fun leaveRoom() = send(NativeProtocol.leaveRoom(requestId()))
+    fun reportTrackReady(trackId: String) = send(NativeProtocol.trackReady(trackId))
+    fun requestPlay(trackId: String, positionSeconds: Double) =
+        send(NativeProtocol.playRequest(trackId, positionSeconds, requestId()))
+    fun requestPause() = send(NativeProtocol.pauseRequest(requestId()))
+
+    fun probeClock() {
+        send(NativeProtocol.ntpProbe(System.currentTimeMillis(), requestId()))
+    }
+
+    fun reportClockQuality(rttMs: Double, offsetMs: Double) {
+        send(NativeProtocol.ntpQuality(rttMs, offsetMs))
+    }
 
     fun disconnect() {
         val socket = webSocket
