@@ -4,7 +4,7 @@ import type { ReactNode } from 'react';
 import BrowserRoom from './browser/BeatSyncRoom';
 
 const REPO = 'https://github.com/Shreyas-patil07/Sync-in-it';
-const BROWSER_DOC = REPO + '/blob/main/docs/Browser_Studio.md';
+const LITE_DOC = REPO + '/blob/main/docs/Lite.md';
 const MOBILE_DOC = REPO + '/blob/main/docs/future/Native_Android_iOS_Apps.md';
 const DIRECTION_DOC = REPO + '/blob/main/docs/00_Project_Direction.md';
 
@@ -56,7 +56,7 @@ function Header({ page, navigate }: { page: Page; navigate: (page: NavigablePage
     <header className="site-header"><div className="brand-island"><Brand compact /></div></header>
     <nav id="primary-navigation" className="nav-links action-island" aria-label="Primary navigation">
       <a href="/" onClick={(event) => { event.preventDefault(); navigate('home'); }} aria-current={page === 'home' ? 'page' : undefined}>Overview</a>
-      <a className="nav-browser" href="/browser" onClick={(event) => { event.preventDefault(); navigate('browser'); }} aria-current={page === 'browser' ? 'page' : undefined}>Browser Studio</a>
+      <a className="nav-browser" href="/browser" onClick={(event) => { event.preventDefault(); navigate('browser'); }} aria-current={page === 'browser' ? 'page' : undefined}>Lite</a>
       <a className="nav-source" href={MOBILE_DOC} target="_blank" rel="noreferrer">Native apps <span aria-hidden="true">↗</span></a>
       <a className="nav-source" href={REPO} target="_blank" rel="noreferrer">GitHub <span aria-hidden="true">↗</span></a>
     </nav>
@@ -72,14 +72,14 @@ function Hero({ navigate }: { navigate: (page: NavigablePage) => void }) {
         <small>ONE SOURCE · MANY LISTENERS</small>
       </div>
       <div className="hero-copy">
-        <Eyebrow>CURRENT PRODUCT · BROWSER STUDIO</Eyebrow>
+        <Eyebrow>CURRENT PRODUCT · LITE</Eyebrow>
         <h1 id="hero-title">Listen together.<br /><span className="hero-gradient">Stay on the same timeline.</span></h1>
-        <p className="hero-lede">Sync In It is building a multi-device listening experience. Browser Studio is the current product: one shared audio source, browser-side decoding, room-based playback scheduling and per-device controls.</p>
+        <p className="hero-lede">Sync In It is building a multi-device listening experience. Lite is the current product: one shared audio source, browser-side decoding, room-based playback scheduling and per-device controls.</p>
         <div className="hero-actions">
-          <button className="button button-primary" onClick={() => navigate('browser')}>Open Browser Studio <Arrow /></button>
-          <a className="button button-secondary" href={BROWSER_DOC} target="_blank" rel="noreferrer">Explore how it works <Arrow diagonal /></a>
+          <button className="button button-primary" onClick={() => navigate('browser')}>Open Lite <Arrow /></button>
+          <a className="button button-secondary" href={LITE_DOC} target="_blank" rel="noreferrer">Explore how it works <Arrow diagonal /></a>
         </div>
-        <div className="hero-status"><span className="status-point" /><span>Browser Studio · Active development</span><span className="status-separator">·</span><span>Native Android + iOS next</span></div>
+        <div className="hero-status"><span className="status-point" /><span>Lite · Active development</span><span className="status-separator">·</span><span>Native Android + iOS next</span></div>
       </div>
     </div>
   </section>;
@@ -97,7 +97,7 @@ function Capabilities() {
       <div className="section-heading" data-reveal>
         <Eyebrow>THE CURRENT PRODUCT</Eyebrow>
         <h2>Shared source.<br /><span className="heading-gradient">Local playback.</span></h2>
-        <p>Browser Studio separates audio delivery from playback. Each device decodes and plays locally instead of receiving a live audio stream from the Host.</p>
+        <p>Lite separates audio delivery from playback. Each device decodes and plays locally instead of receiving a live audio stream from the Host.</p>
       </div>
       <div className="highlight-grid">
         {capabilities.map((item, index) => <article className="highlight-card" data-reveal key={item.title}>
@@ -123,10 +123,10 @@ function Workstreams({ navigate }: { navigate: (page: NavigablePage) => void }) 
         <article className="milestone-card" data-reveal>
           <span>NOW</span>
           <div>
-            <h3>Browser Studio</h3>
+            <h3>Lite</h3>
             <b>Current primary stream</b>
             <p>React + TypeScript frontend, Node.js BeatSync room service, shared audio uploads and browser-side scheduled playback.</p>
-            <a className="inline-link" href="/browser" onClick={(event) => { event.preventDefault(); navigate('browser'); }}>Launch Browser Studio <Arrow /></a>
+            <a className="inline-link" href="/browser" onClick={(event) => { event.preventDefault(); navigate('browser'); }}>Launch Lite <Arrow /></a>
           </div>
         </article>
         <article className="milestone-card" data-reveal>
@@ -145,7 +145,7 @@ function Workstreams({ navigate }: { navigate: (page: NavigablePage) => void }) 
 }
 
 const questions = [
-  { question: 'Is Browser Studio the current main product?', answer: 'Yes. The Browser Studio frontend and Node.js BeatSync room service are the active product and deployment path.' },
+  { question: 'Is Lite the current main product?', answer: 'Yes. The Lite frontend and Node.js BeatSync room service are the active product and deployment path.' },
   { question: 'Does scheduled playback guarantee identical sound timing?', answer: 'No. Clock-based scheduling aligns target playback times, but browsers, operating systems, DACs and speakers have different output paths. Acoustic synchronization must be measured on physical devices.' },
   { question: 'Are native Android and iOS apps available?', answer: 'Not yet. They are the next planned development stream. The proposed stacks are Kotlin with Jetpack Compose for Android and Swift with SwiftUI for iOS.' },
   { question: 'Is the old LiveKit Android app still supported?', answer: 'No. The Python/FastAPI + LiveKit system has been retired from the active product and Render deployment. Previously published APKs are historical and unsupported.' },
@@ -173,13 +173,13 @@ function FAQ() {
 function Footer() {
   return <footer className="site-footer">
     <div className="shell footer-main">
-      <div className="footer-brand"><Brand compact /><p>One source. Many listeners.<br />Browser Studio is the current product.<br />Native Android + iOS are next.</p></div>
+      <div className="footer-brand"><Brand compact /><p>One source. Many listeners.<br />Lite is the current product.<br />Native Android + iOS are next.</p></div>
       <div className="footer-columns">
-        <div><span>PRODUCT</span><a href="/browser">Browser Studio</a><a href={BROWSER_DOC} target="_blank" rel="noreferrer">Browser Studio architecture</a><a href={MOBILE_DOC} target="_blank" rel="noreferrer">Native app direction</a></div>
+        <div><span>PRODUCT</span><a href="/browser">Lite</a><a href={LITE_DOC} target="_blank" rel="noreferrer">Lite architecture</a><a href={MOBILE_DOC} target="_blank" rel="noreferrer">Native app direction</a></div>
         <div><span>PROJECT</span><a href={DIRECTION_DOC} target="_blank" rel="noreferrer">Current product direction</a><a href={REPO} target="_blank" rel="noreferrer">GitHub ↗</a></div>
       </div>
     </div>
-    <div className="shell footer-bottom"><span>© 2026 Sync In It</span><span>Browser Studio active · Native apps planned</span></div>
+    <div className="shell footer-bottom"><span>© 2026 Sync In It</span><span>Lite active · Native apps planned</span></div>
   </footer>;
 }
 
@@ -193,9 +193,9 @@ function Home({ navigate }: { navigate: (page: NavigablePage) => void }) {
       <div className="closing-content">
         <Eyebrow>START LISTENING</Eyebrow>
         <h2>Open a room. Bring your devices.</h2>
-        <p>Launch Browser Studio to create a room, invite Speakers and explore the shared listening experience.</p>
+        <p>Launch Lite to create a room, invite Speakers and explore the shared listening experience.</p>
         <div className="closing-actions">
-          <button className="button button-light" onClick={() => navigate('browser')}>Open Browser Studio <Arrow /></button>
+          <button className="button button-light" onClick={() => navigate('browser')}>Open Lite <Arrow /></button>
           <a className="button button-outline-light" href={MOBILE_DOC} target="_blank" rel="noreferrer">Native app roadmap</a>
         </div>
       </div>
@@ -210,9 +210,9 @@ function LegacyPage({ navigate }: { navigate: (page: NavigablePage) => void }) {
       <Eyebrow>LEGACY ANDROID BUILDS · RETIRED</Eyebrow>
       <h1>Old Android preview.<br /><span className="hero-gradient">No longer supported.</span></h1>
       <p>The previous Android cloud client depended on the retired Python/FastAPI + LiveKit backend. That backend is no longer deployed. Existing APKs are historical artifacts and should not be treated as current product downloads.</p>
-      <div className="download-warning"><b>Use the current product</b><p>Browser Studio is the active Sync In It experience. Native Android and iOS applications are planned as the next development stream.</p></div>
+      <div className="download-warning"><b>Use the current product</b><p>Lite is the active Sync In It experience. Native Android and iOS applications are planned as the next development stream.</p></div>
       <div className="hero-actions">
-        <button className="button button-primary" onClick={() => navigate('browser')}>Open Browser Studio <Arrow /></button>
+        <button className="button button-primary" onClick={() => navigate('browser')}>Open Lite <Arrow /></button>
         <a className="button button-secondary" href={MOBILE_DOC} target="_blank" rel="noreferrer">View native app plan <Arrow diagonal /></a>
       </div>
     </section>
@@ -233,8 +233,8 @@ export default function App() {
 
   useEffect(() => {
     const titles: Record<Page, string> = {
-      home: 'Sync In It — Browser Studio',
-      browser: 'Browser Studio — Sync In It',
+      home: 'Sync In It Lite',
+      browser: 'Lite — Sync In It',
       legacy: 'Legacy Android builds — Sync In It',
       'not-found': 'Page not found — Sync In It',
     };
