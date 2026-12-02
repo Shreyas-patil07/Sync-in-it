@@ -148,11 +148,11 @@ function requireMutation(socket) {
   return result;
 }
 
-function requireHost(socket) {
+function requireHost(socket, requestId) {
   const result = requireRoom(socket);
   if (!result) return null;
   if (!isHost(result.client, result.room)) {
-    sendError(socket, 'permission_denied', 'Only the Host can control playback in this room.');
+    sendError(socket, 'permission_denied', 'Only the Host can control playback in this room.', requestId);
     return null;
   }
   return result;
@@ -679,7 +679,7 @@ function handleMessage(socket, message) {
   }
 
   if (message.type === 'seek-paused') {
-    const context = requireHost(socket);
+    const context = requireHost(socket, requestId);
     if (!context) return;
     const trackId = String(message.trackId ?? '');
     if (!room.tracks.some((track) => track.id === trackId)) {
@@ -783,14 +783,14 @@ function handleMessage(socket, message) {
   }
 
   if (message.type === 'play-request') {
-    const context = requireHost(socket);
+    const context = requireHost(socket, requestId);
     if (!context) return;
     schedulePlay(context.room, socket, String(message.trackId ?? ''), Number(message.trackPositionSeconds ?? 0), requestId);
     return;
   }
 
   if (message.type === 'pause-request') {
-    const context = requireHost(socket);
+    const context = requireHost(socket, requestId);
     if (!context) return;
     schedulePause(context.room, socket, requestId);
     return;
@@ -879,7 +879,7 @@ function handleMessage(socket, message) {
   }
 
   if (message.type === 'select-track') {
-    const context = requireHost(socket);
+    const context = requireHost(socket, requestId);
     if (!context) return;
     if (!isHost(context.client, context.room)) {
       sendError(socket, 'permission_denied', 'Only the Host can change the active track.', requestId);
