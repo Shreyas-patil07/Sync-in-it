@@ -889,7 +889,7 @@ export default function BeatSyncRoom() {
   return (
     <main id="main-content" className="browser-room-page">
       <section className="browser-room-hero shell">
-        <p className="eyebrow"><span className="eyebrow-mark" /> BROWSER / SYNCHRONIZED WEB AUDIO</p>
+        <p className="eyebrow"><span className="eyebrow-mark" /> BROWSER / SHARED-SOURCE WEB AUDIO</p>
         <div className="browser-room-heading">
           <div>
             <h1>One source.<br /><span className="heading-gradient">One shared timeline.</span></h1>
