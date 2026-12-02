@@ -29,8 +29,8 @@ The next major product implementation is two native clients:
 | Language | Kotlin | Swift |
 | UI | Jetpack Compose | SwiftUI |
 | Audio decoding | MediaCodec | AVFoundation |
-| Audio output | AudioTrack | AVAudioEngine |
-| Audio scheduling | Audio timestamps | AVAudioTime |
+| Audio output | Oboe (AAudio; OpenSL ES fallback) | AVAudioEngine + AVAudioPlayerNode |
+| Audio scheduling | Oboe stream timestamps + sample-frame scheduling | AVAudioTime host-clock scheduling |
 | Networking | OkHttp / WebSocket | URLSession |
 | Local cache | App cache | FileManager |
 | QR scanner | CameraX / ML Kit | Vision / AVFoundation |
