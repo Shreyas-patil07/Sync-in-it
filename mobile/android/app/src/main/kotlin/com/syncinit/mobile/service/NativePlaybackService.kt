@@ -112,6 +112,10 @@ class NativePlaybackService : Service() {
         serviceScope.launch { _uiState.collect(::updateNotification) }
 
         player.addListener(object : Player.Listener {
+            override fun onTimelineChanged(timeline: androidx.media3.common.Timeline, reason: Int) {
+                refreshPlaybackProgress()
+            }
+
             override fun onPlaybackStateChanged(playbackState: Int) {
                 refreshPlaybackProgress()
                 when (playbackState) {
@@ -230,6 +234,10 @@ class NativePlaybackService : Service() {
         val state = _uiState.value
         val trackId = activeTrackId ?: return
         if (state.role != "Host") return
+        if (player.playbackState != Player.STATE_READY || !readyReported.contains(trackId)) {
+            _uiState.update { it.copy(message = "This device is still preparing the selected song.") }
+            return
+        }
         if (serverClockOffsetMs == null) {
             _uiState.update { it.copy(message = "Still measuring the server clock. Try again in a moment.") }
             return
@@ -357,6 +365,7 @@ class NativePlaybackService : Service() {
             "schedule-pause" -> schedulePause(event)
             "play-scheduled" -> _uiState.update { it.copy(message = "All devices are ready. Playback start is scheduled.") }
             "pause-scheduled" -> _uiState.update { it.copy(message = "Playback pause is scheduled.") }
+            "seek-scheduled" -> _uiState.update { it.copy(message = "Playback position updated across the room.") }
             "left-room", "room-closed" -> {
                 hostToken = null
                 clearRoomState()
@@ -603,7 +612,8 @@ class NativePlaybackService : Service() {
         val tracks = _uiState.value.tracks
         val currentIndex = tracks.indexOfFirst { it.track.id == activeTrackId }
         if (currentIndex < 0) return
-        val target = tracks.getOrNull(currentIndex + direction.sign) ?: return
+        val step = if (direction < 0) -1 else 1
+        val target = tracks.getOrNull(currentIndex + step) ?: return
         selectTrack(target.track.id)
     }
 
