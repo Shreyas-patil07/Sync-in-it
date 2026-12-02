@@ -1,3 +1,5 @@
+> **HISTORICAL / SUPERSEDED — 2 December 2026.** This document belongs to the retired Android LAN and/or Python/FastAPI + LiveKit workstream. It is retained for reference and must not be treated as the current architecture, implementation or release instructions. The active product is [Browser Studio](Browser_Studio.md) and the next planned stream is [native Android and iOS](future/Native_Android_iOS_Apps.md). See [Current Product Direction](00_Project_Direction.md).
+
 # System Architecture — Sync In It
 
 **Document status:** Draft architecture baseline  
