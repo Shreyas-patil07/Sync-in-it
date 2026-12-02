@@ -1057,21 +1057,21 @@ export default function BeatSyncRoom() {
 
                 <div className="browser-room-section">
                   <div className="browser-section-title"><span>LYRICS</span><h2>{lyricsFileName || 'Optional LRC lyrics'}</h2><p>Load an LRC sidecar file for time-aligned lyrics. The active line follows the synchronized playback position.</p></div>
-                  <label className="bs-upload"><input type="file" accept=".lrc,text/plain" onChange={async (event) => { const file = event.target.files?.[0]; if (file) { setLyrics(parseLyrics(await file.text())); setLyricsFileName(file.name); } event.currentTarget.value = ''; }} /><strong>Load LRC file</strong><span>Local to this browser</span></label>
+                  <label className="bs-upload"><input type="file" accept=".lrc,text/plain" aria-label="Choose an LRC lyrics file" onChange={async (event) => { const file = event.target.files?.[0]; if (file) { setLyrics(parseLyrics(await file.text())); setLyricsFileName(file.name); } event.currentTarget.value = ''; }} /><strong>Load LRC file</strong><span>Local to this browser</span></label>
                   {lyrics.length > 0 && <p className="bs-active-lyric">{activeLyric}</p>}
                 </div>
 
                 <div className="browser-room-section">
                   <div className="browser-section-title"><span>MUSIC SEARCH</span><h2>Search a configured provider.</h2><p>Provider search is optional; configure PROVIDER_URL on the room service to enable it.</p></div>
-                  <div className="bs-search"><input className="browser-text-input" value={searchQuery} onChange={(event) => setSearchQuery(event.target.value)} placeholder="Search title or artist" /><button className="button button-secondary" disabled={searchBusy || !searchQuery.trim()} onClick={() => void searchMusic()}>{searchBusy ? 'Searching…' : 'Search'}</button></div>
+                  <div className="bs-search"><input type="search" className="browser-text-input" aria-label="Search music by title or artist" value={searchQuery} onChange={(event) => setSearchQuery(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter' && !searchBusy) void searchMusic(); }} placeholder="Search title or artist" /><button className="button button-secondary" disabled={searchBusy || !searchQuery.trim()} onClick={() => void searchMusic()}>{searchBusy ? 'Searching…' : 'Search'}</button></div>
                   {searchUnavailable && <p className="browser-inline-note">{searchUnavailable}</p>}
                   {searchResults.map((item, index) => <div className="bs-search-result" key={String(item.id ?? index)}><span><strong>{String(item.title ?? item.name ?? 'Track')}</strong><small>{String((item.performer as { name?: string } | undefined)?.name ?? item.artist ?? item.artists ?? '')}</small></span><button className="button button-quiet" disabled={role !== 'host' || busy} onClick={() => void addMusicResult(item)}>Add to queue</button></div>)}
                 </div>
 
                 <div className="browser-room-section">
                   <div className="browser-section-title"><span>ROOM CHAT</span><h2>Talk to the other devices.</h2></div>
-                  <div className="bs-chat-log">{chat.map((item) => <p key={item.id}><strong>{item.username}</strong><span>{item.message}</span></p>)}</div>
-                  <div className="bs-search"><input className="browser-text-input" value={chatDraft} maxLength={500} onChange={(event) => setChatDraft(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter') void sendChat(); }} placeholder="Send a room message" /><button className="button button-secondary" onClick={() => void sendChat()} disabled={!chatDraft.trim()}>Send</button></div>
+                  <div className="bs-chat-log" role="log" aria-live="polite" aria-relevant="additions">{chat.length === 0 ? <p className="bs-chat-empty">No messages yet. Say hello to the room.</p> : chat.map((item) => <p key={item.id}><strong>{item.username}</strong><span>{item.message}</span></p>)}</div>
+                  <div className="bs-search"><input type="text" className="browser-text-input" aria-label="Room chat message" autoComplete="off" value={chatDraft} maxLength={500} onChange={(event) => setChatDraft(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter') void sendChat(); }} placeholder="Send a room message" /><button className="button button-secondary" onClick={() => void sendChat()} disabled={!chatDraft.trim()}>Send</button></div>
                 </div>
 
                 <div className="browser-room-actions">
