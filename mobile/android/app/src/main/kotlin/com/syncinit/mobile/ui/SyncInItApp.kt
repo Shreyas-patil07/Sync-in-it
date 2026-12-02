@@ -150,6 +150,7 @@ fun SyncInItApp(viewModel: SyncInItViewModel = viewModel()) {
     var updateMessage by remember { mutableStateOf<String?>(null) }
     val updateScope = rememberCoroutineScope()
     LaunchedEffect(Unit) {
+        delay(2500)
         availableUpdate = NativeAppUpdater.checkForUpdate()
     }
     val handleUpdateAction = {
@@ -378,7 +379,7 @@ fun SyncInItApp(viewModel: SyncInItViewModel = viewModel()) {
                     androidx.compose.foundation.Image(
                         painter = painterResource(R.drawable.sync_in_it_logo),
                         contentDescription = "Sync In It",
-                        modifier = Modifier.size(34.dp),
+                        modifier = Modifier.size(26.dp),
                         contentScale = ContentScale.Fit,
                     )
                     Text(
@@ -411,7 +412,7 @@ private fun BrandHeader(connection: NativeConnectionState) {
         androidx.compose.foundation.Image(
             painter = painterResource(R.drawable.sync_in_it_logo),
             contentDescription = "Sync In It",
-            modifier = Modifier.size(34.dp),
+            modifier = Modifier.size(26.dp),
             contentScale = ContentScale.Fit,
         )
         Text(

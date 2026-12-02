@@ -7,9 +7,4 @@
         <item name="android:navigationBarColor">@color/brand_background</item>
         <item name="android:windowLightStatusBar">false</item>
     </style>
-    <style name="Theme.SyncInIt.Starting" parent="Theme.SplashScreen">
-        <item name="windowSplashScreenBackground">@color/brand_background</item>
-        <item name="windowSplashScreenAnimatedIcon">@drawable/sync_in_it_logo</item>
-        <item name="postSplashScreenTheme">@style/Theme.SyncInIt</item>
-    </style>
 </resources>
