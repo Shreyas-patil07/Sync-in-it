@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import Image from "next/image";
 import Link from "next/link";
-import { ArrowRight, ArrowUpRight, AudioLines, Clock3, Github, Headphones } from "lucide-react";
+import { ArrowRight, ArrowUpRight, AudioLines, Clock3, GitBranch, Headphones } from "lucide-react";
 
 const features = [
   { icon: AudioLines, number: "01", title: "One shared audio source", description: "The Host uploads a track once. Each room member downloads and decodes the same source locally." },
@@ -129,7 +129,7 @@ export default function HomePage() {
           <p>Create a room, invite Speakers and test the shared listening experience.</p>
           <div className="closing-actions">
             <Link className="button button-primary" href="/lite">Open Lite <ArrowRight size={16} aria-hidden="true" /></Link>
-            <a className="button button-secondary" href="https://github.com/Shreyas-patil07/Sync-in-it" target="_blank" rel="noreferrer"><Github size={16} aria-hidden="true" /> View source</a>
+            <a className="button button-secondary" href="https://github.com/Shreyas-patil07/Sync-in-it" target="_blank" rel="noreferrer"><GitBranch size={16} aria-hidden="true" /> View source</a>
           </div>
         </div>
       </section>
