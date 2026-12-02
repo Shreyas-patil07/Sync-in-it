@@ -14,7 +14,7 @@ This is the canonical workstream decision for Sync In It.
 - Hosting: Vercel frontend and Render Node.js service.
 - Production endpoints:
   - Website: https://syncmp3.vercel.app
-  - Studio: https://syncmp3.vercel.app/browser
+  - Lite: https://syncmp3.vercel.app/browser
   - Room server: https://sync-in-it.onrender.com
   - WebSocket: wss://sync-in-it.onrender.com/signal
 
@@ -48,7 +48,7 @@ This is planned, not implemented. Before mobile networking begins, define whethe
 ## Engineering boundaries
 
 - Keep the Python simulator under `sim/` only as an offline engineering tool. It is not a web service or deployment dependency.
-- Do not reintroduce Python/FastAPI, LiveKit SDKs, old Android session endpoints or LiveKit secrets into the active Browser Studio path.
+- Do not reintroduce Python/FastAPI, LiveKit SDKs, old Android session endpoints or LiveKit secrets into the active Lite path.
 - Do not claim synchronized acoustic output without physical multi-device measurements. Browser clock scheduling aligns targets but does not prove sound arrival.
 - Keep the new mobile implementation separate from the retired Android project until the mobile protocol and backend contract are approved.
 
