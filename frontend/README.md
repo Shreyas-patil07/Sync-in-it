@@ -4,7 +4,7 @@ The Next.js App Router website and Lite browser client. Lite is the active prima
 
 ## Stack
 
-- Next.js 15.5.28 (App Router) and React 19
+- Next.js 15.5.29 (App Router) and React 19
 - TypeScript with strict checking and typed routes
 - Tailwind CSS 4 through the PostCSS integration
 - Lucide React icons
@@ -17,7 +17,7 @@ Requirements: Node.js 22+ and npm 10+.
 
 ```bash
 cd frontend
-npm install
+npm ci
 cp .env.example .env.local
 npm run dev
 ```
