@@ -45,52 +45,57 @@ object NativeAppUpdater {
         .build()
 
     suspend fun checkForUpdate(): NativeAppUpdate? = withContext(Dispatchers.IO) {
-        val request = Request.Builder()
-            .url(RELEASES_URL)
-            .header("Accept", "application/vnd.github+json")
-            .header("X-GitHub-Api-Version", "2022-11-28")
-            .header("User-Agent", "SyncInIt-Android-Updater")
-            .build()
+        runCatching {
+            val request = Request.Builder()
+                .url(RELEASES_URL)
+                .header("Accept", "application/vnd.github+json")
+                .header("X-GitHub-Api-Version", "2022-11-28")
+                .header("User-Agent", "SyncInIt-Android-Updater")
+                .build()
 
-        http.newCall(request).execute().use { response ->
-            if (!response.isSuccessful) return@withContext null
-            val releases = JSONArray(response.body?.string().orEmpty())
-            val candidates = ArrayList<NativeAppUpdate>()
+            http.newCall(request).execute().use { response ->
+                if (!response.isSuccessful) {
+                    null
+                } else {
+                    val releases = JSONArray(response.body?.string().orEmpty())
+                    val candidates = ArrayList<NativeAppUpdate>()
 
-            for (index in 0 until releases.length()) {
-                val release = releases.optJSONObject(index) ?: continue
-                if (release.optBoolean("draft", true)) continue
-                val tag = release.optString("tag_name")
-                if (!tag.startsWith("native-android-v")) continue
+                    for (index in 0 until releases.length()) {
+                        val release = releases.optJSONObject(index) ?: continue
+                        if (release.optBoolean("draft", true)) continue
+                        val tag = release.optString("tag_name")
+                        if (!tag.startsWith("native-android-v")) continue
 
-                val metadataText = updateMarker.find(release.optString("body"))?.groupValues?.getOrNull(1)
-                    ?: continue
-                val metadata = runCatching { JSONObject(metadataText) }.getOrNull() ?: continue
-                val versionCode = metadata.optInt("versionCode", 0)
-                val versionName = metadata.optString("versionName")
-                val sha256 = metadata.optString("sha256").lowercase()
-                if (versionCode <= BuildConfig.VERSION_CODE || versionName.isBlank()) continue
-                if (!sha256.matches(Regex("[a-f0-9]{64}"))) continue
+                        val metadataText = updateMarker.find(release.optString("body"))?.groupValues?.getOrNull(1)
+                            ?: continue
+                        val metadata = runCatching { JSONObject(metadataText) }.getOrNull() ?: continue
+                        val versionCode = metadata.optInt("versionCode", 0)
+                        val versionName = metadata.optString("versionName")
+                        val sha256 = metadata.optString("sha256").lowercase()
+                        if (versionCode <= BuildConfig.VERSION_CODE || versionName.isBlank()) continue
+                        if (!sha256.matches(Regex("[a-f0-9]{64}"))) continue
 
-                val assets = release.optJSONArray("assets") ?: continue
-                val apkUrl = (0 until assets.length())
-                    .mapNotNull { assets.optJSONObject(it) }
-                    .firstOrNull { it.optString("name") == APK_ASSET_NAME }
-                    ?.optString("browser_download_url")
-                    ?.takeIf { it.startsWith("https://") }
-                    ?: continue
+                        val assets = release.optJSONArray("assets") ?: continue
+                        val apkUrl = (0 until assets.length())
+                            .mapNotNull { assets.optJSONObject(it) }
+                            .firstOrNull { it.optString("name") == APK_ASSET_NAME }
+                            ?.optString("browser_download_url")
+                            ?.takeIf { it.startsWith("https://") }
+                            ?: continue
 
-                candidates += NativeAppUpdate(
-                    versionCode = versionCode,
-                    versionName = versionName,
-                    apkUrl = apkUrl,
-                    sha256 = sha256,
-                    releaseUrl = release.optString("html_url"),
-                )
+                        candidates += NativeAppUpdate(
+                            versionCode = versionCode,
+                            versionName = versionName,
+                            apkUrl = apkUrl,
+                            sha256 = sha256,
+                            releaseUrl = release.optString("html_url"),
+                        )
+                    }
+
+                    candidates.maxByOrNull { it.versionCode }
+                }
             }
-
-            candidates.maxByOrNull { it.versionCode }
-        }
+        }.getOrNull()
     }
 
     suspend fun download(update: NativeAppUpdate, context: Context): File = withContext(Dispatchers.IO) {
@@ -132,7 +137,7 @@ object NativeAppUpdater {
                 }
             }
 
-            val downloadedHash = digest.digest().joinToString("") { "%02x".format(it) }
+            val downloadedHash = digest.digest().joinToString("") { "%02x".format(it.toInt() and 0xff) }
             if (!downloadedHash.equals(update.sha256, ignoreCase = true)) {
                 temporaryFile.delete()
                 throw IOException("The downloaded update failed its integrity check.")
@@ -181,6 +186,6 @@ object NativeAppUpdater {
                 digest.update(buffer, 0, count)
             }
         }
-        return digest.digest().joinToString("") { "%02x".format(it) }
+        return digest.digest().joinToString("") { "%02x".format(it.toInt() and 0xff) }
     }
 }
