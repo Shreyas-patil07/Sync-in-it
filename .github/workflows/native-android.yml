@@ -103,7 +103,9 @@ jobs:
           - Minimal connection indicator beside "Listen together" with no status text.
           - Newly uploaded queue tracks download and prepare on every connected device without interrupting the current song.
           - Playback readiness includes the Host; Play stays unavailable until the Host's selected track is prepared locally.
-          - Host-only synchronized playback controls: seek bar, 10-second forward/backward seek, previous track, and next track.
+          - Compact Host transport controls: previous, 10-second rewind, 10-second forward, and next in one row.
+          - Per-device local timing calibration from −250 ms to +250 ms, with 1 ms slider precision, ±10 ms steps, and reset.
+          - Timing calibration is saved on each device and immediately adjusts active local playback without changing the shared room timeline.
           - Selecting a different track resets per-device readiness before synchronized playback can begin.
           - Stop session action in the top-right header and a muted grey-red Leave room action.
           - Larger centered intro branding that animates into the normal header layout.
