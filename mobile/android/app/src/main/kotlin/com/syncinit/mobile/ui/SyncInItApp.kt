@@ -98,6 +98,7 @@ import java.io.File
 import java.text.DateFormat
 import java.util.Date
 import java.util.Locale
+import kotlin.math.roundToInt
 
 private val Page = Color(0xFF050610)
 private val PanelColor = Color(0xFF0E1220)
@@ -325,6 +326,7 @@ fun SyncInItApp(viewModel: SyncInItViewModel = viewModel()) {
                         onPause = viewModel::pause,
                         onSeekBy = viewModel::seekBy,
                         onSeekTo = viewModel::seekTo,
+                        onTimingOffsetChange = viewModel::setTimingOffsetMs,
                         onSkipTrack = viewModel::skipTrack,
                         onChat = { chatOpen = true },
                         onLeave = viewModel::leaveRoom,
@@ -605,6 +607,7 @@ private fun RoomContent(
     onPause: () -> Unit,
     onSeekBy: (Long) -> Unit,
     onSeekTo: (Long) -> Unit,
+    onTimingOffsetChange: (Int) -> Unit,
     onSkipTrack: (Int) -> Unit,
     onChat: () -> Unit,
     onLeave: () -> Unit,
@@ -702,40 +705,48 @@ private fun RoomContent(
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
                         SoftButton(
-                            text = "Previous",
+                            text = "|◀",
                             onClick = { onSkipTrack(-1) },
                             enabled = activeIndex > 0,
                             modifier = Modifier.weight(1f),
+                            compact = true,
+                            accessibilityLabel = "Previous track",
                         )
                         SoftButton(
-                            text = "Next",
-                            onClick = { onSkipTrack(1) },
-                            enabled = activeIndex >= 0 && activeIndex < state.tracks.lastIndex,
-                            modifier = Modifier.weight(1f),
-                        )
-                    }
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        SoftButton(
-                            text = "−10 seconds",
+                            text = "↶10",
                             onClick = { onSeekBy(-10L) },
                             enabled = state.activeTrackId != null,
                             modifier = Modifier.weight(1f),
+                            compact = true,
+                            accessibilityLabel = "Back 10 seconds",
                         )
                         SoftButton(
-                            text = "+10 seconds",
+                            text = "10↷",
                             onClick = { onSeekBy(10L) },
                             enabled = state.activeTrackId != null,
                             modifier = Modifier.weight(1f),
+                            compact = true,
+                            accessibilityLabel = "Forward 10 seconds",
+                        )
+                        SoftButton(
+                            text = "▶|",
+                            onClick = { onSkipTrack(1) },
+                            enabled = activeIndex >= 0 && activeIndex < state.tracks.lastIndex,
+                            modifier = Modifier.weight(1f),
+                            compact = true,
+                            accessibilityLabel = "Next track",
                         )
                     }
                 }
+            }
+            if (state.activeTrackId != null) {
+                LocalTimingControls(
+                    offsetMs = state.timingOffsetMs,
+                    onOffsetChange = onTimingOffsetChange,
+                )
             }
             if (state.tracks.size > 1) {
                 Panel {
@@ -842,6 +853,82 @@ private fun RoomContent(
     }
 }
 
+@Composable
+private fun LocalTimingControls(
+    offsetMs: Int,
+    onOffsetChange: (Int) -> Unit,
+) {
+    var dragging by remember(offsetMs) { mutableStateOf(false) }
+    var sliderValue by remember(offsetMs) { mutableStateOf(offsetMs.toFloat()) }
+
+    Panel {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(3.dp),
+            ) {
+                Text(
+                    "LOCAL TIMING",
+                    color = Quiet,
+                    fontSize = 9.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    letterSpacing = 1.4.sp,
+                )
+                Text(
+                    "− advances · + delays this device",
+                    color = Muted,
+                    fontSize = 10.sp,
+                )
+            }
+            Text(
+                text = "${if (offsetMs > 0) "+" else ""}$offsetMs ms",
+                color = Color(0xFF91EAF6),
+                fontFamily = GeistMono,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.SemiBold,
+            )
+        }
+        Slider(
+            value = if (dragging) sliderValue else offsetMs.toFloat(),
+            onValueChange = {
+                dragging = true
+                sliderValue = it
+            },
+            onValueChangeFinished = {
+                dragging = false
+                onOffsetChange(sliderValue.roundToInt())
+            },
+            valueRange = -250f..250f,
+            steps = 499,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            SoftButton(
+                text = "−10 ms",
+                onClick = { onOffsetChange((offsetMs - 10).coerceAtLeast(-250)) },
+                modifier = Modifier.weight(1f),
+            )
+            SoftButton(
+                text = "Reset",
+                onClick = { onOffsetChange(0) },
+                modifier = Modifier.weight(1f),
+            )
+            SoftButton(
+                text = "+10 ms",
+                onClick = { onOffsetChange((offsetMs + 10).coerceAtMost(250)) },
+                modifier = Modifier.weight(1f),
+            )
+        }
+    }
+}
+
 private fun formatPlaybackTime(milliseconds: Long): String {
     val totalSeconds = milliseconds.coerceAtLeast(0L) / 1000L
     val minutes = totalSeconds / 60L
@@ -895,6 +982,8 @@ private fun SoftButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
+    compact: Boolean = false,
+    accessibilityLabel: String? = null,
 ) {
     Box(
         modifier = modifier
@@ -902,13 +991,16 @@ private fun SoftButton(
             .background(Color.White.copy(alpha = .025f))
             .border(1.dp, Line, RoundedCornerShape(14.dp))
             .clickable(enabled = enabled, onClick = onClick)
-            .padding(horizontal = 15.dp, vertical = 13.dp),
+            .semantics {
+                if (accessibilityLabel != null) contentDescription = accessibilityLabel
+            }
+            .padding(horizontal = if (compact) 6.dp else 15.dp, vertical = 13.dp),
         contentAlignment = Alignment.Center,
     ) {
         Text(
             text,
             color = if (enabled) Ink else Quiet,
-            fontSize = 12.sp,
+            fontSize = if (compact) 14.sp else 12.sp,
             fontWeight = FontWeight.SemiBold,
         )
     }

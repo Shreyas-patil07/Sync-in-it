@@ -44,6 +44,7 @@ data class SyncInItUiState(
     val playbackDurationMs: Long = 0L,
     val clockRttMs: Double? = null,
     val clockOffsetMs: Double? = null,
+    val timingOffsetMs: Int = 0,
 )
 
 class SyncInItViewModel(application: Application) : AndroidViewModel(application) {
@@ -151,6 +152,10 @@ class SyncInItViewModel(application: Application) : AndroidViewModel(application
 
     fun seekBy(seconds: Long) {
         playbackService?.seekBy(seconds) ?: setServiceUnavailableMessage()
+    }
+
+    fun setTimingOffsetMs(value: Int) {
+        playbackService?.setTimingOffsetMs(value) ?: setServiceUnavailableMessage()
     }
 
     fun skipTrack(direction: Int) {
