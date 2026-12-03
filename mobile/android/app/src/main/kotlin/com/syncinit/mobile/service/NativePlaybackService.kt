@@ -183,7 +183,19 @@ class NativePlaybackService : Service() {
     }
 
     fun setTimingOffsetMs(value: Int) {
+        val previousOffset = _uiState.value.timingOffsetMs
         val offset = value.coerceIn(TIMING_OFFSET_MIN_MS, TIMING_OFFSET_MAX_MS)
+        val adjustmentMs = offset - previousOffset
+
+        // Apply calibration immediately to an active local playback timeline.
+        // Positive offsets delay this device, so its local position moves backwards.
+        if (adjustmentMs != 0 && activeTrackId != null && player.isPlaying) {
+            val duration = player.duration
+            val maximum = if (duration > 0L && duration != C.TIME_UNSET) duration else Long.MAX_VALUE
+            val adjustedPosition = (player.currentPosition - adjustmentMs).coerceIn(0L, maximum)
+            player.seekTo(adjustedPosition)
+        }
+
         getSharedPreferences(TIMING_PREFERENCES_NAME, MODE_PRIVATE)
             .edit()
             .putInt(TIMING_OFFSET_KEY, offset)
