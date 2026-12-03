@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react';
 import BrowserRoom from './browser/BeatSyncRoom';
 
 const REPO = 'https://github.com/Shreyas-patil07/Sync-in-it';
-const ANDROID_DOWNLOAD = REPO + '/releases/download/native-android-v0.3/app-release.apk';
+const ANDROID_DOWNLOAD = REPO + '/releases/download/native-android-v0.4/app-release.apk';
 const LITE_DOC = REPO + '/blob/main/docs/Lite.md';
 const MOBILE_DOC = REPO + '/blob/main/docs/future/Native_Android_iOS_Apps.md';
 const DIRECTION_DOC = REPO + '/blob/main/docs/00_Project_Direction.md';
