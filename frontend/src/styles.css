@@ -134,7 +134,7 @@ p { text-wrap: pretty; }
   border-radius: 999px; color: #a9b1c9; font-size: 13px; font-weight: 600;
   transition: color 220ms var(--ease), background 220ms var(--ease), filter 220ms var(--ease);
 }
-.nav-menu > a:hover, .nav-menu > a[aria-current="page"] { color: #fff; background: rgba(255,255,255,.09); }
+.nav-menu > a:hover { color: #fff; background: rgba(255,255,255,.09); }
 .nav-menu > .nav-source {
   color: #080716; padding-inline: 17px; background: linear-gradient(105deg,#a7f7ff 0%,#91baff 42%,#c49aff 100%);
   box-shadow: 0 5px 18px rgba(91,78,209,.2);
