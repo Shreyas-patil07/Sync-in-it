@@ -87,6 +87,13 @@ class NativePlaybackService : Service() {
 
     override fun onCreate() {
         super.onCreate()
+        _uiState.update {
+            it.copy(
+                timingOffsetMs = getSharedPreferences(TIMING_PREFERENCES_NAME, MODE_PRIVATE)
+                    .getInt(TIMING_OFFSET_KEY, 0)
+                    .coerceIn(TIMING_OFFSET_MIN_MS, TIMING_OFFSET_MAX_MS),
+            )
+        }
         createNotificationChannel()
         signaling = NativeSignalingClient()
         mediaTransfer = MediaTransferClient()
@@ -173,6 +180,15 @@ class NativePlaybackService : Service() {
 
     fun onRoomCodeChanged(value: String) = _uiState.update {
         it.copy(roomCodeInput = value.uppercase().filter(Char::isLetterOrDigit).take(8))
+    }
+
+    fun setTimingOffsetMs(value: Int) {
+        val offset = value.coerceIn(TIMING_OFFSET_MIN_MS, TIMING_OFFSET_MAX_MS)
+        getSharedPreferences(TIMING_PREFERENCES_NAME, MODE_PRIVATE)
+            .edit()
+            .putInt(TIMING_OFFSET_KEY, offset)
+            .apply()
+        _uiState.update { it.copy(timingOffsetMs = offset) }
     }
 
     fun createRoom() {
@@ -687,7 +703,11 @@ class NativePlaybackService : Service() {
             _uiState.update { it.copy(message = "Playback start received before clock synchronization completed.") }
             return
         }
-        val delayMs = max(0L, (serverTarget - offset - System.currentTimeMillis()).roundToLong())
+        val timingNudgeMs = _uiState.value.timingOffsetMs.toLong()
+        val delayMs = max(
+            0L,
+            (serverTarget - offset - System.currentTimeMillis() + timingNudgeMs).roundToLong(),
+        )
         val positionMs = ((event.trackPositionSeconds ?: 0.0) * 1000.0).roundToLong().coerceAtLeast(0L)
         scheduler.removeCallbacksAndMessages(scheduleToken)
         scheduler.postAtTime({
@@ -707,7 +727,11 @@ class NativePlaybackService : Service() {
             _uiState.update { it.copy(message = "Pause received before clock synchronization completed.") }
             return
         }
-        val delayMs = max(0L, (serverTarget - offset - System.currentTimeMillis()).roundToLong())
+        val timingNudgeMs = _uiState.value.timingOffsetMs.toLong()
+        val delayMs = max(
+            0L,
+            (serverTarget - offset - System.currentTimeMillis() + timingNudgeMs).roundToLong(),
+        )
         val positionMs = ((event.trackPositionSeconds ?: player.currentPosition / 1000.0) * 1000.0)
             .roundToLong().coerceAtLeast(0L)
         scheduler.removeCallbacksAndMessages(scheduleToken)
@@ -885,5 +909,9 @@ class NativePlaybackService : Service() {
         private const val END_SESSION_REQUEST = 4103
         private const val CLOCK_PROBE_COUNT = 8
         private const val CLOCK_PROBE_INTERVAL_MS = 180L
+        private const val TIMING_PREFERENCES_NAME = "syncinit_timing"
+        private const val TIMING_OFFSET_KEY = "local_offset_ms"
+        private const val TIMING_OFFSET_MIN_MS = -250
+        private const val TIMING_OFFSET_MAX_MS = 250
     }
 }
