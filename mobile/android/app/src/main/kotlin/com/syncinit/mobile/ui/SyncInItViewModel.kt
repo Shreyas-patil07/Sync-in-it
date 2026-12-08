@@ -13,6 +13,7 @@ import androidx.lifecycle.viewModelScope
 import com.syncinit.mobile.network.NativeConnectionState
 import com.syncinit.mobile.protocol.NativeChatMessage
 import com.syncinit.mobile.service.NativePlaybackService
+import dev.jamtrack.model.MusicTrack as CatalogTrack
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -45,6 +46,10 @@ data class SyncInItUiState(
     val clockRttMs: Double? = null,
     val clockOffsetMs: Double? = null,
     val timingOffsetMs: Int = 0,
+    val catalogQuery: String = "",
+    val catalogTracks: List<CatalogTrack> = emptyList(),
+    val isSearchingCatalog: Boolean = false,
+    val preparingCatalogTrackId: String? = null,
 )
 
 class SyncInItViewModel(application: Application) : AndroidViewModel(application) {
@@ -132,6 +137,18 @@ class SyncInItViewModel(application: Application) : AndroidViewModel(application
 
     fun uploadSelectedTrack(uri: Uri) {
         playbackService?.uploadSelectedTrack(uri) ?: setServiceUnavailableMessage()
+    }
+
+    fun onCatalogQueryChanged(value: String) {
+        playbackService?.updateCatalogQuery(value) ?: setServiceUnavailableMessage()
+    }
+
+    fun searchCatalog() {
+        playbackService?.searchCatalog() ?: setServiceUnavailableMessage()
+    }
+
+    fun addCatalogTrack(trackId: String) {
+        playbackService?.addCatalogTrack(trackId) ?: setServiceUnavailableMessage()
     }
 
     fun selectTrack(trackId: String) {

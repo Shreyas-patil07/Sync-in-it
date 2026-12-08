@@ -15,6 +15,7 @@ The Android app shares the official Sync In It website logo, Geist typography an
 - Create a Host room or join with an eight-character code.
 - Copy the room code.
 - Select a local audio file and upload it as Host.
+- Search Internet Archive's catalogue as Host through Jam Track, review source/licence metadata, prepare eligible audio locally and upload it through the same room endpoint.
 - Download and prepare the shared file as a Speaker.
 - Coordinate play and pause from the Host.
 - Open a compact room-chat bottom sheet with recent messages and lazy message rendering.
@@ -57,6 +58,7 @@ The media base URL defaults to https://sync-in-it.onrender.com. Override it with
 - network/NativeSignalingClient.kt — WebSocket lifecycle, ping, clock probes and room messages.
 - service/NativePlaybackService.kt — foreground session, audio player, schedule, notifications and room chat.
 - media/MediaTransferClient.kt — bounded HTTP upload/download and app-local cache.
+- Jam Track — catalogue search, licence filtering, temporary audio preparation and cache integrity; room authentication remains in Sync In It.
 - ui/SyncInItViewModel.kt — binds to the long-lived service.
 - ui/SyncInItApp.kt — branded Compose UI and room-chat bottom sheet.
 

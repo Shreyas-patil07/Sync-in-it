@@ -71,6 +71,64 @@ class MediaTransferClient(
             }
         }
 
+        executeUpload(baseUrl, roomCode, hostToken, fileName, mimeType, length, requestBody)
+    }
+
+    /** Streams a Jam Track cache file directly to the room upload endpoint. */
+    suspend fun uploadTrack(
+        baseUrl: String,
+        roomCode: String,
+        hostToken: String,
+        file: File,
+        fileName: String,
+        contentType: String,
+    ): NativeTrack = withContext(Dispatchers.IO) {
+        if (!file.isFile || !file.canRead()) throw IOException("The prepared audio file is unavailable.")
+        val length = file.length()
+        if (length !in 1..MAX_TRACK_BYTES) {
+            throw IOException("Audio files must be between 1 byte and 40 MiB.")
+        }
+        if (!contentType.startsWith("audio/") && contentType != "application/octet-stream") {
+            throw IOException("The prepared file is not an audio asset.")
+        }
+
+        val requestBody = object : RequestBody() {
+            override fun contentType() = contentType.toMediaType()
+            override fun contentLength() = length
+
+            override fun writeTo(sink: BufferedSink) {
+                file.inputStream().use { input ->
+                    val buffer = ByteArray(COPY_BUFFER_BYTES)
+                    var total = 0L
+                    while (true) {
+                        val read = input.read(buffer)
+                        if (read < 0) break
+                        if (read == 0) continue
+                        total += read
+                        if (total > MAX_TRACK_BYTES) {
+                            throw IOException("The prepared audio file exceeds the 40 MiB limit.")
+                        }
+                        sink.write(buffer, 0, read)
+                    }
+                    if (total != length) {
+                        throw IOException("The prepared audio file changed while uploading.")
+                    }
+                }
+            }
+        }
+
+        executeUpload(baseUrl, roomCode, hostToken, fileName, contentType, length, requestBody)
+    }
+
+    private fun executeUpload(
+        baseUrl: String,
+        roomCode: String,
+        hostToken: String,
+        fileName: String,
+        mimeType: String,
+        length: Long,
+        requestBody: RequestBody,
+    ): NativeTrack {
         val encodedName = URLEncoder.encode(fileName, Charsets.UTF_8.name()).replace("+", "%20")
         val request = Request.Builder()
             .url(baseUrl.trimEnd('/') + "/upload/" + roomCode)
@@ -79,7 +137,7 @@ class MediaTransferClient(
             .post(requestBody)
             .build()
 
-        httpClient.newCall(request).execute().use { response ->
+        return httpClient.newCall(request).execute().use { response ->
             val responseText = response.body?.string().orEmpty()
             if (!response.isSuccessful) {
                 val detail = runCatching { JSONObject(responseText).optString("message") }.getOrNull()
@@ -115,8 +173,8 @@ class MediaTransferClient(
             httpClient.newCall(request).execute().use { response ->
                 if (!response.isSuccessful) throw IOException("Audio download failed with HTTP ${response.code}.")
                 val body = response.body ?: throw IOException("The server returned an empty audio response.")
-                val contentType = body.contentType()?.toString()?.substringBefore(';') ?: track.contentType
-                if (!contentType.startsWith("audio/") && contentType != "application/octet-stream") {
+                val responseContentType = body.contentType()?.toString()?.substringBefore(';') ?: track.contentType
+                if (!responseContentType.startsWith("audio/") && responseContentType != "application/octet-stream") {
                     throw IOException("The server did not return an audio file.")
                 }
                 if (body.contentLength() > MAX_TRACK_BYTES) {
