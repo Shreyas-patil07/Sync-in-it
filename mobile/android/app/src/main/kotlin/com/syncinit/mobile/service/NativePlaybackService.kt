@@ -491,7 +491,6 @@ class NativePlaybackService : Service() {
             }
             "track-selected" -> {
                 val selectedId = event.trackId
-                if (selectedId != null) resetTrackReadiness(selectedId)
                 val selected = _uiState.value.tracks.firstOrNull { it.track.id == selectedId }?.track
                 if (selected != null) {
                     prepareSelectedTrack(selected)
@@ -652,6 +651,8 @@ class NativePlaybackService : Service() {
     }
 
     private fun prepareSelectedTrack(track: NativeTrack) {
+        readyRegistrationJobs.values.forEach { it.cancel() }
+        readyRegistrationJobs.clear()
         resetTrackReadiness(track.id)
         selectionGeneration++
         val generation = selectionGeneration
