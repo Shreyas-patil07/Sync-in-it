@@ -123,6 +123,16 @@ class NativeProtocolTest {
     }
 
     @Test
+    fun parsesAcknowledgedTrackReadinessForThisPeer() {
+        val event = NativeProtocol.parseServerEvent(
+            """{"type":"track-readiness","trackId":"track-1","peers":[{"peerId":"peer-host","readyTrackIds":["track-1"]},{"peerId":"peer-speaker","readyTrackIds":[]}]}""",
+        )
+        assertEquals(1, event?.readyPeers)
+        assertEquals(setOf("peer-host"), event?.readyPeerIds)
+        assertEquals(2, event?.totalPeers)
+    }
+
+    @Test
     fun parsesNtpResponseTimestamps() {
         val event = NativeProtocol.parseServerEvent(
             """{"type":"ntp-response","requestId":"clock-1","t0":1000,"t1":1010,"t2":1011}""",

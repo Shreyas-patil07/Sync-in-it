@@ -926,7 +926,12 @@ private fun RoomContent(
                     text = if (state.isPlaying) "Pause together" else "Play together",
                     onClick = if (state.isPlaying) onPause else onPlay,
                     enabled = if (state.isPlaying) true else state.activeTrackId != null &&
-                        state.tracks.any { it.track.id == state.activeTrackId && it.localReady } &&
+                        state.tracks.any {
+                            it.track.id == state.activeTrackId &&
+                                it.localReady &&
+                                it.totalPeers > 0 &&
+                                it.readyPeers >= it.totalPeers
+                        } &&
                         state.clockOffsetMs != null,
                     modifier = Modifier.fillMaxWidth(),
                 )
