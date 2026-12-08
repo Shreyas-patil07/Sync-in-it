@@ -137,7 +137,7 @@ class MediaTransferClient(
             .post(requestBody)
             .build()
 
-        httpClient.newCall(request).execute().use { response ->
+        return httpClient.newCall(request).execute().use { response ->
             val responseText = response.body?.string().orEmpty()
             if (!response.isSuccessful) {
                 val detail = runCatching { JSONObject(responseText).optString("message") }.getOrNull()
