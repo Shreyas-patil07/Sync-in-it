@@ -1012,7 +1012,9 @@ class NativePlaybackService : Service() {
         val positionMs = ((event.trackPositionSeconds ?: 0.0) * 1000.0).roundToLong().coerceAtLeast(0L)
         scheduler.removeCallbacksAndMessages(scheduleToken)
         scheduler.postAtTime({
-            if (activeTrackId == trackId && player.playbackState == Player.STATE_READY) {
+            val canStart = player.playbackState == Player.STATE_READY ||
+                player.playbackState == Player.STATE_ENDED
+            if (activeTrackId == trackId && canStart) {
                 player.seekTo(positionMs)
                 player.play()
                 refreshPlaybackProgress()
