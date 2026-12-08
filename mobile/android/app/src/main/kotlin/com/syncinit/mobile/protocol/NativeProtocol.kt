@@ -59,6 +59,7 @@ data class NativeServerEvent(
     val t1: Long? = null,
     val t2: Long? = null,
     val readyPeers: Int? = null,
+    val readyPeerIds: Set<String> = emptySet(),
     val totalPeers: Int? = null,
     val resumePlayback: Boolean? = null,
     val raw: JsonObject,
@@ -162,12 +163,20 @@ object NativeProtocol {
             .orEmpty()
         val trackId = string("trackId")
         val peers = value["peers"] as? JsonArray
-        val readyPeers = if (peers != null && trackId != null) {
-            peers.count { peer ->
-                val readyIds = (peer as? JsonObject)?.get("readyTrackIds") as? JsonArray
-                readyIds?.any { it.jsonPrimitive.contentOrNull == trackId } == true
-            }
-        } else null
+        val readyPeerIds = if (peers != null && trackId != null) {
+            peers.mapNotNull { peer ->
+                val peerObject = peer as? JsonObject ?: return@mapNotNull null
+                val readyIds = peerObject["readyTrackIds"] as? JsonArray
+                if (readyIds?.any { it.jsonPrimitive.contentOrNull == trackId } == true) {
+                    peerObject["peerId"]?.jsonPrimitive?.contentOrNull
+                } else {
+                    null
+                }
+            }.toSet()
+        } else {
+            emptySet()
+        }
+        val readyPeers = if (peers != null && trackId != null) readyPeerIds.size else null
 
         NativeServerEvent(
             type = string("type") ?: return null,
@@ -196,6 +205,7 @@ object NativeProtocol {
             t1 = long("t1"),
             t2 = long("t2"),
             readyPeers = readyPeers,
+            readyPeerIds = readyPeerIds,
             totalPeers = peers?.size,
             resumePlayback = boolean("resumePlayback"),
             raw = value,
