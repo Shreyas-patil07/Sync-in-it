@@ -110,6 +110,17 @@ class NativeProtocolTest {
     }
 
     @Test
+    fun reorderTracksUsesNativeRoomQueueContract() {
+        val command = NativeProtocol.reorderTracks(listOf("track-2", "track-1"), "reorder-id")
+        assertEquals("reorder-tracks", command["type"]?.jsonPrimitive?.content)
+        assertEquals("reorder-id", command["requestId"]?.jsonPrimitive?.content)
+        assertEquals(
+            listOf("track-2", "track-1"),
+            (command["trackIds"] as kotlinx.serialization.json.JsonArray).map { it.jsonPrimitive.content },
+        )
+    }
+
+    @Test
     fun parsesTrackSelectionAndQueueUpdateEvents() {
         val selected = NativeProtocol.parseServerEvent(
             """{"type":"track-selected","trackId":"track-2"}""",
