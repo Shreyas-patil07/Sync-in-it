@@ -67,12 +67,20 @@ jobs:
           test -n "$ANDROID_KEYSTORE_PASSWORD"
           test -n "$ANDROID_KEY_ALIAS"
           test -n "$ANDROID_KEY_PASSWORD"
-          gradle --no-daemon --stacktrace assembleRelease
+                    gradle --no-daemon --stacktrace assembleRelease
+
+      - name: Upload signed release APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: sync-in-it-native-android-v0.5-signed
+          path: mobile/android/app/build/outputs/apk/release/app-release.apk
+          if-no-files-found: error
+          retention-days: 30
 
       - name: Publish GitHub Android release
         if: ${{ github.event_name != 'pull_request' && (startsWith(github.ref, 'refs/heads/release/') || contains(github.event.head_commit.message, '[publish-native-android-preview]') || contains(github.event.head_commit.message, '[publish-native-android-production]')) }}
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ secrets.GH_RELEASE_TOKEN || github.token }}
           IS_PRODUCTION: ${{ startsWith(github.ref, 'refs/heads/release/') || contains(github.event.head_commit.message, '[publish-native-android-production]') }}
         working-directory: mobile/android
         run: |
