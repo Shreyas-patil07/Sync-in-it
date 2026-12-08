@@ -32,8 +32,8 @@ android {
         applicationId = "com.syncinit.mobile"
         minSdk = 26
         targetSdk = 35
-        versionCode = 16
-        versionName = "0.5.1"
+        versionCode = 17
+        versionName = "0.5.2"
         buildConfigField("String", "SIGNALING_URL", "\"$signalingUrl\"")
         buildConfigField("String", "MEDIA_BASE_URL", "\"$mediaBaseUrl\"")
     }
