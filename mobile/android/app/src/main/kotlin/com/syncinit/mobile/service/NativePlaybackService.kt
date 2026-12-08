@@ -91,6 +91,8 @@ class NativePlaybackService : Service() {
     private var playbackProgressJob: Job? = null
     private var trackLoadGeneration = 0L
     private val readyReported = mutableSetOf<String>()
+    private val serverReadyTrackIds = mutableSetOf<String>()
+    private val readyRegistrationJobs = mutableMapOf<String, Job>()
     private var foregroundStarted = false
 
     override fun onCreate() {
@@ -488,7 +490,9 @@ class NativePlaybackService : Service() {
                 queueTrackForPreload(track)
             }
             "track-selected" -> {
-                val selected = _uiState.value.tracks.firstOrNull { it.track.id == event.trackId }?.track
+                val selectedId = event.trackId
+                if (selectedId != null) resetTrackReadiness(selectedId)
+                val selected = _uiState.value.tracks.firstOrNull { it.track.id == selectedId }?.track
                 if (selected != null) {
                     prepareSelectedTrack(selected)
                 } else {
@@ -521,6 +525,16 @@ class NativePlaybackService : Service() {
             "track-readiness" -> {
                 val id = event.trackId
                 if (id != null) {
+                    val localPeerId = _uiState.value.peerId
+                    if (localPeerId != null && localPeerId in event.readyPeerIds) {
+                        serverReadyTrackIds.add(id)
+                        readyRegistrationJobs.remove(id)?.cancel()
+                    } else {
+                        serverReadyTrackIds.remove(id)
+                        if (activeTrackId == id && readyReported.contains(id)) {
+                            registerTrackReadyUntilAcknowledged(id)
+                        }
+                    }
                     _uiState.update { state ->
                         state.copy(tracks = state.tracks.map { item ->
                             if (item.track.id == id) item.copy(
@@ -638,6 +652,7 @@ class NativePlaybackService : Service() {
     }
 
     private fun prepareSelectedTrack(track: NativeTrack) {
+        resetTrackReadiness(track.id)
         selectionGeneration++
         val generation = selectionGeneration
         val completion = preloadCompletions[track.id]
@@ -707,7 +722,7 @@ class NativePlaybackService : Service() {
         player.stop()
         player.clearMediaItems()
         activeTrackId = track.id
-        readyReported.remove(track.id)
+        resetTrackReadiness(track.id)
         _uiState.update {
             it.copy(
                 activeTrackId = track.id,
@@ -749,7 +764,7 @@ class NativePlaybackService : Service() {
     private fun prepareTrack(track: NativeTrack, uri: Uri) {
         scheduler.removeCallbacksAndMessages(scheduleToken)
         activeTrackId = track.id
-        readyReported.remove(track.id)
+        resetTrackReadiness(track.id)
         updateTrackStatus(track.id, "Preparing decoder…", false)
         _uiState.update {
             it.copy(
@@ -765,6 +780,7 @@ class NativePlaybackService : Service() {
         player.clearMediaItems()
         player.setMediaItem(
             MediaItem.Builder()
+                .setMediaId(track.id)
                 .setUri(uri)
                 .setMediaMetadata(
                     MediaMetadata.Builder()
@@ -777,13 +793,53 @@ class NativePlaybackService : Service() {
         player.prepare()
     }
 
+    private fun resetTrackReadiness(trackId: String) {
+        readyReported.remove(trackId)
+        serverReadyTrackIds.remove(trackId)
+        readyRegistrationJobs.remove(trackId)?.cancel()
+        updateTrackStatus(trackId, "Preparing on this device…", false)
+    }
+
     private fun reportTrackReady(trackId: String) {
-        if (readyReported.add(trackId)) signaling.reportTrackReady(trackId)
+        if (activeTrackId != trackId ||
+            player.playbackState != Player.STATE_READY ||
+            player.currentMediaItem?.mediaId != trackId
+        ) return
+        readyReported.add(trackId)
         updateTrackStatus(trackId, "Ready on this device", true)
+        registerTrackReadyUntilAcknowledged(trackId)
+    }
+
+    private fun registerTrackReadyUntilAcknowledged(trackId: String) {
+        if (serverReadyTrackIds.contains(trackId) || activeTrackId != trackId ||
+            player.playbackState != Player.STATE_READY ||
+            player.currentMediaItem?.mediaId != trackId ||
+            readyRegistrationJobs[trackId]?.isActive == true
+        ) return
+
+        readyRegistrationJobs[trackId] = serviceScope.launch {
+            repeat(TRACK_READY_MAX_ATTEMPTS) {
+                if (activeTrackId != trackId ||
+                    player.playbackState != Player.STATE_READY ||
+                    player.currentMediaItem?.mediaId != trackId
+                ) return@launch
+
+                signaling.reportTrackReady(trackId)
+                delay(TRACK_READY_RETRY_INTERVAL_MS)
+                if (serverReadyTrackIds.contains(trackId)) return@launch
+            }
+            readyRegistrationJobs.remove(trackId)
+            if (activeTrackId == trackId && !serverReadyTrackIds.contains(trackId)) {
+                _uiState.update {
+                    it.copy(message = "This device loaded the audio, but the room did not confirm readiness. Check the connection.")
+                }
+            }
+        }
     }
 
     private fun reportLocalReady() {
         val trackId = activeTrackId ?: return
+        if (player.currentMediaItem?.mediaId != trackId) return
         reportTrackReady(trackId)
         _uiState.update { it.copy(playbackMessage = "Ready · waiting for the Host to start.") }
     }
@@ -937,6 +993,9 @@ class NativePlaybackService : Service() {
         serverClockOffsetMs = null
         bestClockRttMs = Double.POSITIVE_INFINITY
         readyReported.clear()
+        readyRegistrationJobs.values.forEach { it.cancel() }
+        readyRegistrationJobs.clear()
+        serverReadyTrackIds.clear()
         player.stop()
         player.clearMediaItems()
         _uiState.update {
@@ -1063,6 +1122,8 @@ class NativePlaybackService : Service() {
         private const val END_SESSION_REQUEST = 4103
         private const val CLOCK_PROBE_COUNT = 8
         private const val CLOCK_PROBE_INTERVAL_MS = 180L
+        private const val TRACK_READY_RETRY_INTERVAL_MS = 650L
+        private const val TRACK_READY_MAX_ATTEMPTS = 8
         private const val TIMING_PREFERENCES_NAME = "syncinit_timing"
         private const val TIMING_OFFSET_KEY = "local_offset_ms"
         private const val TIMING_OFFSET_MIN_MS = -250
