@@ -571,11 +571,12 @@ private fun ConnectionIndicator(connection: NativeConnectionState) {
 private fun StopSessionButton(enabled: Boolean, onClick: () -> Unit) {
     Box(
         modifier = Modifier
+            .heightIn(min = 40.dp)
             .clip(RoundedCornerShape(10.dp))
             .background(if (enabled) Color(0xFF251B21) else Color.White.copy(alpha = 0.025f))
             .border(1.dp, if (enabled) Color(0xFF563642) else Line, RoundedCornerShape(10.dp))
             .clickable(enabled = enabled, onClick = onClick)
-            .padding(horizontal = 10.dp, vertical = 8.dp),
+            .padding(horizontal = 10.dp, vertical = 7.dp),
         contentAlignment = Alignment.Center,
     ) {
         Text(
@@ -706,7 +707,7 @@ private fun RoomContent(
 ) {
     val uriHandler = LocalUriHandler.current
     var showSessionQr by remember(state.activeRoomCode) { mutableStateOf(false) }
-    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(SectionGap)) {
         Row(
             modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -1012,7 +1013,7 @@ private fun RoomContent(
                             .clickable(enabled = isHost && !selected) {
                                 onSelectTrack(item.track.id)
                             }
-                            .padding(horizontal = 12.dp, vertical = paddingForText(12f, 2)), 
+                            .padding(horizontal = 12.dp, vertical = paddingForText(12f, 2)),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
