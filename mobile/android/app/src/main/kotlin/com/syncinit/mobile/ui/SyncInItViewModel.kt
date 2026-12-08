@@ -136,6 +136,11 @@ class SyncInItViewModel(application: Application) : AndroidViewModel(application
         playbackService?.joinRoom() ?: setServiceUnavailableMessage()
     }
 
+    fun joinRoom(roomCode: String) {
+        onRoomCodeChanged(roomCode)
+        playbackService?.joinRoom() ?: setServiceUnavailableMessage()
+    }
+
     fun uploadSelectedTrack(uri: Uri) {
         playbackService?.uploadSelectedTrack(uri) ?: setServiceUnavailableMessage()
     }
