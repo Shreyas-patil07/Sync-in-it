@@ -96,6 +96,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
@@ -112,6 +113,7 @@ import java.io.File
 import java.text.DateFormat
 import java.util.Date
 import java.util.Locale
+import kotlin.math.log2
 import kotlin.math.roundToInt
 
 private val Page = Color(0xFF050610)
@@ -130,6 +132,19 @@ private val BrandGradient = listOf(
     Color(0xFFFF9C24),
 )
 private val BrandBrush = Brush.linearGradient(BrandGradient)
+
+// Formula-based spacing: 0.75 × average font size × (1 + 0.6 × log2(lines)).
+// Clamp extremes so long copy and tiny labels do not create oversized gaps.
+private fun paddingForText(fontSizeSp: Float, lines: Int): Dp {
+    val lineCount = lines.coerceAtLeast(1)
+    val calculated = 0.75f * fontSizeSp * (1f + 0.6f * log2(lineCount.toFloat()))
+    return calculated.coerceIn(8f, 24f).dp
+}
+
+private val ScreenPadding = paddingForText(14f, 2)
+private val PanelPadding = paddingForText(12f, 2)
+private val ContentGap = paddingForText(12f, 1)
+private val SectionGap = paddingForText(14f, 2)
 private val Geist = FontFamily(
     Font(R.font.geist_regular, FontWeight.Normal),
     Font(R.font.geist_medium, FontWeight.Medium),
@@ -292,12 +307,12 @@ fun SyncInItApp(viewModel: SyncInItViewModel = viewModel()) {
                     .verticalScroll(rememberScrollState())
                     .imePadding()
                     .padding(
-                        start = 22.dp,
-                        top = 24.dp,
-                        end = 22.dp,
-                        bottom = if (state.connection == NativeConnectionState.IN_ROOM) 96.dp else 24.dp,
+                        start = ScreenPadding,
+                        top = ScreenPadding,
+                        end = ScreenPadding,
+                        bottom = if (state.connection == NativeConnectionState.IN_ROOM) 88.dp else ScreenPadding,
                     ),
-                verticalArrangement = Arrangement.spacedBy(18.dp),
+                verticalArrangement = Arrangement.spacedBy(SectionGap),
             ) {
                 BrandHeader(state.connection, viewModel::disconnect)
 
@@ -585,7 +600,7 @@ private fun EntryContent(
 ) {
     when (state.connection) {
         NativeConnectionState.DISCONNECTED, NativeConnectionState.FAILED -> {
-            Column(verticalArrangement = Arrangement.spacedBy(13.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 if (state.connection == NativeConnectionState.FAILED && state.message.isNotBlank()) {
                     Text(state.message, color = Color(0xFFFFB5B8), fontSize = 12.sp, lineHeight = 18.sp)
                 }
@@ -609,7 +624,7 @@ private fun EntryContent(
             }
         }
         NativeConnectionState.READY -> {
-            Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Panel {
                     Text("YOUR NAME", color = Quiet, fontSize = 9.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.4.sp)
                     OutlinedTextField(
@@ -693,7 +708,7 @@ private fun RoomContent(
     var showSessionQr by remember(state.activeRoomCode) { mutableStateOf(false) }
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
         Row(
-            modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+            modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Column(
@@ -770,8 +785,8 @@ private fun RoomContent(
                         modifier = Modifier
                             .fillMaxWidth()
                             .background(PanelRaised, RoundedCornerShape(12.dp))
-                            .padding(12.dp),
-                        verticalArrangement = Arrangement.spacedBy(5.dp),
+                            .padding(paddingForText(12f, 2)),
+                        verticalArrangement = Arrangement.spacedBy(ContentGap),
                     ) {
                         Text(
                             catalogTrack.title,
@@ -913,7 +928,7 @@ private fun RoomContent(
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         SoftButton(
                             text = "|◀",
@@ -960,7 +975,7 @@ private fun RoomContent(
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(7.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     Text(
                         "SESSION PLAYLIST",
@@ -997,7 +1012,7 @@ private fun RoomContent(
                             .clickable(enabled = isHost && !selected) {
                                 onSelectTrack(item.track.id)
                             }
-                            .padding(horizontal = 10.dp, vertical = 9.dp),
+                            .padding(horizontal = 12.dp, vertical = paddingForText(12f, 2)), 
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
@@ -1108,7 +1123,7 @@ private fun SessionQrDialog(roomCode: String, onDismiss: () -> Unit) {
                 Image(
                     bitmap = qrBitmap.asImageBitmap(),
                     contentDescription = "Session QR code for room $roomCode",
-                    modifier = Modifier.size(232.dp),
+                    modifier = Modifier.size(216.dp),
                     contentScale = ContentScale.Fit,
                 )
                 Text(
@@ -1226,8 +1241,8 @@ private fun Panel(content: @Composable ColumnScope.() -> Unit) {
         border = BorderStroke(1.dp, Line),
     ) {
         Column(
-            modifier = Modifier.fillMaxWidth().padding(17.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+            modifier = Modifier.fillMaxWidth().padding(PanelPadding),
+            verticalArrangement = Arrangement.spacedBy(ContentGap),
             content = content,
         )
     }
@@ -1245,7 +1260,8 @@ private fun BrandButton(
             .clip(RoundedCornerShape(15.dp))
             .background(if (enabled) BrandBrush else Brush.linearGradient(listOf(PanelRaised, PanelRaised)))
             .clickable(enabled = enabled, onClick = onClick)
-            .padding(horizontal = 18.dp, vertical = 15.dp),
+            .heightIn(min = 48.dp)
+            .padding(horizontal = 18.dp, vertical = 13.dp),
         contentAlignment = Alignment.Center,
     ) {
         Text(
@@ -1275,7 +1291,8 @@ private fun SoftButton(
             .semantics {
                 if (accessibilityLabel != null) contentDescription = accessibilityLabel
             }
-            .padding(horizontal = if (compact) 6.dp else 15.dp, vertical = 13.dp),
+            .heightIn(min = if (compact) 40.dp else 44.dp)
+            .padding(horizontal = if (compact) 8.dp else 15.dp, vertical = if (compact) 7.dp else 11.dp),
         contentAlignment = Alignment.Center,
     ) {
         Text(
@@ -1300,7 +1317,8 @@ private fun DangerSoftButton(
             .background(if (enabled) Color(0xFF251C22) else Color.White.copy(alpha = 0.025f))
             .border(1.dp, if (enabled) Color(0xFF523742) else Line, RoundedCornerShape(14.dp))
             .clickable(enabled = enabled, onClick = onClick)
-            .padding(horizontal = 15.dp, vertical = 13.dp),
+            .heightIn(min = 44.dp)
+            .padding(horizontal = 15.dp, vertical = 11.dp),
         contentAlignment = Alignment.Center,
     ) {
         Text(
@@ -1366,7 +1384,7 @@ private fun RoomChatSheet(
 
             if (messages.isEmpty()) {
                 Box(
-                    modifier = Modifier.fillMaxWidth().height(190.dp),
+                    modifier = Modifier.fillMaxWidth().height(164.dp),
                     contentAlignment = Alignment.Center,
                 ) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(5.dp)) {
@@ -1407,7 +1425,8 @@ private fun RoomChatSheet(
                         .clickable(enabled = draft.isNotBlank()) {
                             if (onSend(draft)) draft = ""
                         }
-                        .padding(horizontal = 16.dp, vertical = 15.dp),
+                        .heightIn(min = 48.dp)
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
                     contentAlignment = Alignment.Center,
                 ) {
                     Text("Send", color = if (draft.isNotBlank()) Color(0xFF080817) else Quiet, fontSize = 12.sp, fontWeight = FontWeight.Bold)
@@ -1437,7 +1456,7 @@ private fun ChatMessageRow(item: NativeChatMessage, mine: Boolean) {
                 .widthIn(max = 280.dp)
                 .clip(shape)
                 .background(bubbleColor)
-                .padding(horizontal = 12.dp, vertical = 9.dp),
+                .padding(horizontal = 13.dp, vertical = 11.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             Text(item.message, color = Ink, fontSize = 13.sp, lineHeight = 18.sp)
