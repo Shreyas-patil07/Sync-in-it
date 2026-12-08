@@ -9,9 +9,11 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
+import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -44,6 +46,13 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.SmallFloatingActionButton
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.ChatBubbleOutline
+import androidx.compose.material.icons.outlined.QrCodeScanner
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
@@ -70,6 +79,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
@@ -92,6 +102,9 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.google.mlkit.vision.barcode.common.Barcode
+import com.google.mlkit.vision.codescanner.GmsBarcodeScannerOptions
+import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
 import com.syncinit.mobile.R
 import com.syncinit.mobile.network.NativeConnectionState
 import com.syncinit.mobile.protocol.NativeChatMessage
@@ -234,6 +247,28 @@ fun SyncInItApp(viewModel: SyncInItViewModel = viewModel()) {
             viewModel.uploadSelectedTrack(uri)
         }
     }
+    val qrScannerOptions = remember {
+        GmsBarcodeScannerOptions.Builder()
+            .setBarcodeFormats(Barcode.FORMAT_QR_CODE)
+            .enableAutoZoom()
+            .build()
+    }
+    val scanRoomQr: () -> Unit = {
+        GmsBarcodeScanning.getClient(context, qrScannerOptions)
+            .startScan()
+            .addOnSuccessListener { barcode ->
+                val roomCode = SessionQr.parsePayload(barcode.rawValue)
+                if (roomCode == null) {
+                    Toast.makeText(context, "That is not a valid Sync In It session QR code.", Toast.LENGTH_LONG).show()
+                } else {
+                    viewModel.joinRoom(roomCode)
+                }
+            }
+            .addOnFailureListener {
+                Toast.makeText(context, "QR scanning is unavailable. Enter the room code manually.", Toast.LENGTH_LONG).show()
+            }
+        Unit
+    }
 
     MaterialTheme(
         colorScheme = darkColorScheme(
@@ -332,7 +367,6 @@ fun SyncInItApp(viewModel: SyncInItViewModel = viewModel()) {
                         onSeekTo = viewModel::seekTo,
                         onTimingOffsetChange = viewModel::setTimingOffsetMs,
                         onSkipTrack = viewModel::skipTrack,
-                        onChat = { chatOpen = true },
                         onLeave = viewModel::leaveRoom,
                         onCopyRoomCode = {
                             state.activeRoomCode?.let { code ->
@@ -340,6 +374,9 @@ fun SyncInItApp(viewModel: SyncInItViewModel = viewModel()) {
                                 clipboard.setPrimaryClip(ClipData.newPlainText("Sync In It room code", code))
                             }
                         },
+                        onShuffleTracks = viewModel::shuffleTracks,
+                        onReorderTracks = viewModel::reorderTracks,
+                        onLoopPlaylistChange = viewModel::setLoopPlaylistEnabled,
                     )
                 } else {
                     EntryContent(
@@ -350,6 +387,7 @@ fun SyncInItApp(viewModel: SyncInItViewModel = viewModel()) {
                         onCreateRoom = viewModel::createRoom,
                         onJoinRoom = viewModel::joinRoom,
                         onOpenSettings = openBackgroundSettings,
+                        onScanQr = scanRoomQr,
                     )
                 }
 
@@ -377,6 +415,20 @@ fun SyncInItApp(viewModel: SyncInItViewModel = viewModel()) {
                     onDismiss = { chatOpen = false },
                     onSend = viewModel::sendChatMessage,
                 )
+            }
+
+            if (state.connection == NativeConnectionState.IN_ROOM) {
+                SmallFloatingActionButton(
+                    onClick = { chatOpen = true },
+                    modifier = Modifier.align(Alignment.BottomEnd).padding(end = 18.dp, bottom = 24.dp),
+                    containerColor = PanelRaised,
+                    contentColor = Ink,
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.ChatBubbleOutline,
+                        contentDescription = "Open room chat",
+                    )
+                }
             }
 
             if (showIntro) {
@@ -524,6 +576,7 @@ private fun EntryContent(
     onCreateRoom: () -> Unit,
     onJoinRoom: () -> Unit,
     onOpenSettings: () -> Unit,
+    onScanQr: () -> Unit,
 ) {
     when (state.connection) {
         NativeConnectionState.DISCONNECTED, NativeConnectionState.FAILED -> {
@@ -584,6 +637,15 @@ private fun EntryContent(
                         placeholder = { Text("Enter 8-character code", color = Quiet) },
                         colors = appFieldColors(),
                         shape = RoundedCornerShape(13.dp),
+                        trailingIcon = {
+                            IconButton(onClick = onScanQr) {
+                                Icon(
+                                    imageVector = Icons.Outlined.QrCodeScanner,
+                                    contentDescription = "Scan session QR code",
+                                    tint = Cyan,
+                                )
+                            }
+                        },
                         keyboardOptions = KeyboardOptions(
                             capitalization = KeyboardCapitalization.Characters,
                             keyboardType = KeyboardType.Ascii,
@@ -616,44 +678,48 @@ private fun RoomContent(
     onSeekTo: (Long) -> Unit,
     onTimingOffsetChange: (Int) -> Unit,
     onSkipTrack: (Int) -> Unit,
-    onChat: () -> Unit,
     onLeave: () -> Unit,
     onCopyRoomCode: () -> Unit,
+    onShuffleTracks: () -> Unit,
+    onReorderTracks: (List<String>) -> Unit,
+    onLoopPlaylistChange: (Boolean) -> Unit,
 ) {
     val uriHandler = LocalUriHandler.current
+    var showSessionQr by remember(state.activeRoomCode) { mutableStateOf(false) }
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        Panel {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                    Text(
-                        text = if (state.role == "Host") "HOST ROOM" else "LISTENING ROOM",
-                        color = Quiet,
-                        fontSize = 9.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        letterSpacing = 1.4.sp,
-                    )
-                    Text(
-                        text = state.activeRoomCode ?: "—",
-                        color = Ink,
-                        fontFamily = GeistMono,
-                        fontWeight = FontWeight.SemiBold,
-                        fontSize = 27.sp,
-                        letterSpacing = 2.sp,
-                    )
-                }
-                SoftButton(text = "Copy", onClick = onCopyRoomCode)
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(5.dp),
+            ) {
+                Text(
+                    text = if (state.role == "Host") "HOST ROOM" else "LISTENING ROOM",
+                    color = Quiet,
+                    fontSize = 9.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    letterSpacing = 1.4.sp,
+                )
+                Text(
+                    text = state.activeRoomCode ?: "—",
+                    color = Ink,
+                    fontFamily = GeistMono,
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 27.sp,
+                    letterSpacing = 2.sp,
+                )
             }
+            if (state.role == "Host") {
+                SoftButton(
+                    text = "Show QR",
+                    onClick = { showSessionQr = true },
+                    enabled = !state.activeRoomCode.isNullOrBlank(),
+                )
+            }
+            SoftButton(text = "Copy", onClick = onCopyRoomCode)
         }
-
-        if (state.role == "Host") {
-            BrandButton(
-                text = if (state.isUploading) "Adding song…" else "＋  Add a song",
-                onClick = onUpload,
-                enabled = !state.isUploading,
-                modifier = Modifier.fillMaxWidth(),
-            )
-        }
-
 
         if (state.role == "Host") {
             Panel {
@@ -672,6 +738,14 @@ private fun RoomContent(
                     label = { Text("Search by track or artist") },
                     placeholder = { Text("Try a genre, title or artist") },
                     enabled = !state.isUploading && !state.isSearchingCatalog,
+                    trailingIcon = {
+                        TextButton(
+                            onClick = onUpload,
+                            enabled = !state.isUploading,
+                        ) {
+                            Text("Upload", color = Cyan, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                        }
+                    },
                 )
                 BrandButton(
                     text = if (state.isSearchingCatalog) "Searching…" else "Search music",
@@ -755,7 +829,30 @@ private fun RoomContent(
 
         if (state.tracks.isNotEmpty()) {
             val active = state.tracks.firstOrNull { it.track.id == state.activeTrackId } ?: state.tracks.last()
+            val isHost = state.role == "Host"
             Panel {
+                if (isHost) {
+                    BrandButton(
+                        text = if (state.isPlaying) "Pause together" else "Play together",
+                        onClick = if (state.isPlaying) onPause else onPlay,
+                        enabled = if (state.isPlaying) true else state.activeTrackId != null &&
+                            state.tracks.any {
+                                it.track.id == state.activeTrackId &&
+                                    it.localReady &&
+                                    it.totalPeers > 0 &&
+                                    it.readyPeers >= it.totalPeers
+                            } &&
+                            state.clockOffsetMs != null,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                } else {
+                    Text(
+                        text = if (state.isPlaying) "Playing together" else "Waiting for the Host to start",
+                        color = Ink,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
                 Text("NOW PLAYING", color = Quiet, fontSize = 9.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.4.sp)
                 Text(
                     active.track.name,
@@ -772,7 +869,6 @@ private fun RoomContent(
                 }
                 Text(readyLabel, color = Muted, fontSize = 11.sp)
 
-                val isHost = state.role == "Host"
                 val durationMs = state.playbackDurationMs.coerceAtLeast(1L)
                 var draggingSeek by remember(state.activeTrackId) { mutableStateOf(false) }
                 var seekValueMs by remember(state.activeTrackId) {
@@ -855,55 +951,106 @@ private fun RoomContent(
                     onOffsetChange = onTimingOffsetChange,
                 )
             }
-            if (state.tracks.size > 1) {
-                Panel {
+            Panel {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(7.dp),
+                ) {
                     Text(
-                        "ROOM TRACKS",
+                        "SESSION PLAYLIST",
+                        modifier = Modifier.weight(1f),
                         color = Quiet,
                         fontSize = 9.sp,
                         fontWeight = FontWeight.SemiBold,
                         letterSpacing = 1.4.sp,
                     )
-                    state.tracks.forEach { item ->
-                        val selected = item.track.id == state.activeTrackId
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(if (selected) Color(0xFF1A2940) else Color.White.copy(alpha = .025f))
-                                .clickable(enabled = state.role == "Host" && !selected) {
-                                    onSelectTrack(item.track.id)
-                                }
-                                .padding(horizontal = 12.dp, vertical = 11.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        ) {
-                            Column(
-                                modifier = Modifier.weight(1f),
-                                verticalArrangement = Arrangement.spacedBy(3.dp),
-                            ) {
-                                Text(
-                                    item.track.name,
-                                    color = if (selected) Ink else Muted,
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                                Text(
-                                    when {
-                                        selected -> "Selected"
-                                        item.localReady -> "Ready on this device"
-                                        else -> item.status
-                                    },
-                                    color = if (selected) Color(0xFF91EAF6) else Quiet,
-                                    fontSize = 10.sp,
-                                )
+                    if (isHost && state.tracks.size > 1) {
+                        SoftButton(
+                            text = "Shuffle",
+                            onClick = onShuffleTracks,
+                            compact = true,
+                            accessibilityLabel = "Shuffle session playlist",
+                        )
+                    }
+                    if (isHost) {
+                        SoftButton(
+                            text = if (state.loopPlaylistEnabled) "Loop on" else "Loop",
+                            onClick = { onLoopPlaylistChange(!state.loopPlaylistEnabled) },
+                            compact = true,
+                            accessibilityLabel = if (state.loopPlaylistEnabled) "Disable playlist loop" else "Enable playlist loop",
+                        )
+                    }
+                }
+                state.tracks.forEachIndexed { index, item ->
+                    val selected = item.track.id == state.activeTrackId
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(if (selected) Color(0xFF1A2940) else Color.White.copy(alpha = .025f))
+                            .clickable(enabled = isHost && !selected) {
+                                onSelectTrack(item.track.id)
                             }
-                            if (selected) {
-                                Text("ACTIVE", color = Color(0xFF91EAF6), fontSize = 9.sp, fontWeight = FontWeight.Bold)
-                            } else if (state.role == "Host") {
-                                Text("SELECT", color = Quiet, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                            .padding(horizontal = 10.dp, vertical = 9.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(3.dp),
+                        ) {
+                            Text(
+                                item.track.name,
+                                color = if (selected) Ink else Muted,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                when {
+                                    selected -> "Selected"
+                                    item.localReady -> "Ready on this device"
+                                    else -> item.status
+                                },
+                                color = if (selected) Color(0xFF91EAF6) else Quiet,
+                                fontSize = 10.sp,
+                            )
+                        }
+                        if (selected) {
+                            Text("ACTIVE", color = Color(0xFF91EAF6), fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                        } else if (isHost) {
+                            Text("SELECT", color = Quiet, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                        }
+                        if (isHost) {
+                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                SoftButton(
+                                    text = "↑",
+                                    onClick = {
+                                        val ids = state.tracks.map { it.track.id }.toMutableList()
+                                        val previous = ids[index - 1]
+                                        ids[index - 1] = ids[index]
+                                        ids[index] = previous
+                                        onReorderTracks(ids)
+                                    },
+                                    enabled = index > 0,
+                                    compact = true,
+                                    accessibilityLabel = "Move ${item.track.name} up",
+                                )
+                                SoftButton(
+                                    text = "↓",
+                                    onClick = {
+                                        val ids = state.tracks.map { it.track.id }.toMutableList()
+                                        val next = ids[index + 1]
+                                        ids[index + 1] = ids[index]
+                                        ids[index] = next
+                                        onReorderTracks(ids)
+                                    },
+                                    enabled = index < state.tracks.lastIndex,
+                                    compact = true,
+                                    accessibilityLabel = "Move ${item.track.name} down",
+                                )
                             }
                         }
                     }
@@ -920,49 +1067,66 @@ private fun RoomContent(
             }
         }
 
-        Panel {
-            if (state.role == "Host") {
-                BrandButton(
-                    text = if (state.isPlaying) "Pause together" else "Play together",
-                    onClick = if (state.isPlaying) onPause else onPlay,
-                    enabled = if (state.isPlaying) true else state.activeTrackId != null &&
-                        state.tracks.any {
-                            it.track.id == state.activeTrackId &&
-                                it.localReady &&
-                                it.totalPeers > 0 &&
-                                it.readyPeers >= it.totalPeers
-                        } &&
-                        state.clockOffsetMs != null,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            } else {
-                Text(
-                    text = if (state.isPlaying) "Playing together" else "Waiting for the Host to start",
-                    color = Ink,
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.SemiBold,
-                )
-                Text(
-                    text = if (state.isPlaying) "Your device is part of this session." else "Playback starts when the Host is ready.",
-                    color = Muted,
-                    fontSize = 11.sp,
-                )
-            }
-        }
-
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            SoftButton(
-                text = if (state.chatMessages.isEmpty()) "Room chat" else "Room chat · ${state.chatMessages.size.coerceAtMost(99)}",
-                onClick = onChat,
-                modifier = Modifier.weight(1f),
-            )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.End,
+        ) {
             DangerSoftButton(
                 text = "Leave room",
                 onClick = onLeave,
-                modifier = Modifier.weight(1f),
             )
         }
+
+        if (showSessionQr) {
+            state.activeRoomCode?.let { roomCode ->
+                SessionQrDialog(roomCode = roomCode, onDismiss = { showSessionQr = false })
+            }
+        }
     }
+}
+
+@Composable
+private fun SessionQrDialog(roomCode: String, onDismiss: () -> Unit) {
+    val qrBitmap = remember(roomCode) { SessionQr.createBitmap(roomCode) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = PanelColor,
+        title = {
+            Text("Join this session", color = Ink, fontWeight = FontWeight.SemiBold)
+        },
+        text = {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Image(
+                    bitmap = qrBitmap.asImageBitmap(),
+                    contentDescription = "Session QR code for room $roomCode",
+                    modifier = Modifier.size(232.dp),
+                    contentScale = ContentScale.Fit,
+                )
+                Text(
+                    "Scan with Sync In It on the joining device.",
+                    color = Muted,
+                    fontSize = 12.sp,
+                )
+                Text(
+                    roomCode,
+                    color = Ink,
+                    fontFamily = GeistMono,
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 17.sp,
+                    letterSpacing = 2.sp,
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Done", color = Cyan)
+            }
+        },
+    )
 }
 
 @Composable
