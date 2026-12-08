@@ -94,22 +94,22 @@ jobs:
           NOTES_FILE="$RUNNER_TEMP/native-android-release-notes.md"
           if [[ "$IS_PRODUCTION" == "true" ]]; then
             RELEASE_TITLE="Sync In It"
-            RELEASE_HEADING="Sync In It · v\${VERSION_NAME}"
+            RELEASE_HEADING="Sync In It · v${VERSION_NAME}"
             RELEASE_TYPE="Stable production release for Android."
             RELEASE_VALIDATION="Validation details are recorded in the repository's CI runs and release history."
           else
-            RELEASE_TITLE="Sync In It Android Preview v\${VERSION_NAME}"
-            RELEASE_HEADING="Sync In It Android Preview · v\${VERSION_NAME}"
+            RELEASE_TITLE="Sync In It Android Preview v${VERSION_NAME}"
+            RELEASE_HEADING="Sync In It Android Preview · v${VERSION_NAME}"
             RELEASE_TYPE="Engineering preview for Host-side music catalogue integration."
             RELEASE_VALIDATION="Kotlin unit tests and the Android debug build passed in CI. Physical-device validation of catalogue download, room upload, Speaker download and multi-device playback is still pending."
           fi
 
           cat > "$NOTES_FILE" <<EOF
-          <!-- syncinit-update:{"versionCode":\${VERSION_CODE},"versionName":"\${VERSION_NAME}","sha256":"\${APK_SHA256}"} -->
+          <!-- syncinit-update:{"versionCode":${VERSION_CODE},"versionName":"${VERSION_NAME}","sha256":"${APK_SHA256}"} -->
 
-          ## \${RELEASE_HEADING}
+          ## ${RELEASE_HEADING}
 
-          \${RELEASE_TYPE}
+          ${RELEASE_TYPE}
 
           ### What's new
           - Host-only music discovery powered by Jam Track, initially using the Internet Archive catalogue.
@@ -120,12 +120,12 @@ jobs:
           - Licence metadata is supplied by uploaders and is not independent proof of copyright ownership; review the source before sharing.
 
           ### Build and compatibility
-          - Version code: \${VERSION_CODE}
+          - Version code: ${VERSION_CODE}
           - Minimum Android: 8.0 (API 26).
           - Package: com.syncinit.mobile
 
           ### Validation
-          \${RELEASE_VALIDATION}
+          ${RELEASE_VALIDATION}
           EOF
 
           if gh release view "$TAG" >/dev/null 2>&1; then
