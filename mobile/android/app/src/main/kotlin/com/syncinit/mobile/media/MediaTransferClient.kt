@@ -141,7 +141,7 @@ class MediaTransferClient(
             val responseText = response.body?.string().orEmpty()
             if (!response.isSuccessful) {
                 val detail = runCatching { JSONObject(responseText).optString("message") }.getOrNull()
-                throw IOException(detail?.takeIf { it.isNotBlank() } ?: "Upload failed with HTTP \${response.code}.")
+                throw IOException(detail?.takeIf { it.isNotBlank() } ?: "Upload failed with HTTP ${response.code}.")
             }
             val trackJson = JSONObject(responseText).getJSONObject("track")
             NativeTrack(
@@ -162,16 +162,16 @@ class MediaTransferClient(
             .replace(Regex("[^A-Za-z0-9._-]"), "_")
             .take(80)
             .ifBlank { "audio-track" }
-        val target = File(directory, "\${track.id}_$safeName")
+        val target = File(directory, "${track.id}_$safeName")
         if (target.isFile && target.length() > 0 && (track.sizeBytes <= 0 || target.length() == track.sizeBytes)) {
             return@withContext target
         }
-        val temporary = File(directory, "\${track.id}.download")
+        val temporary = File(directory, "${track.id}.download")
         val request = Request.Builder().url(track.url).get().build()
 
         try {
             httpClient.newCall(request).execute().use { response ->
-                if (!response.isSuccessful) throw IOException("Audio download failed with HTTP \${response.code}.")
+                if (!response.isSuccessful) throw IOException("Audio download failed with HTTP ${response.code}.")
                 val body = response.body ?: throw IOException("The server returned an empty audio response.")
                 val responseContentType = body.contentType()?.toString()?.substringBefore(';') ?: track.contentType
                 if (!responseContentType.startsWith("audio/") && responseContentType != "application/octet-stream") {
