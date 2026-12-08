@@ -408,8 +408,13 @@ class NativePlaybackService : Service() {
         val state = _uiState.value
         val trackId = activeTrackId ?: return
         if (state.role != "Host") return
-        if (player.playbackState != Player.STATE_READY || !readyReported.contains(trackId)) {
-            _uiState.update { it.copy(message = "This device is still preparing the selected song.") }
+        if (player.playbackState != Player.STATE_READY ||
+            !readyReported.contains(trackId) ||
+            !serverReadyTrackIds.contains(trackId)
+        ) {
+            _uiState.update {
+                it.copy(message = "Waiting for this device's readiness to be confirmed by the room.")
+            }
             return
         }
         if (serverClockOffsetMs == null) {
