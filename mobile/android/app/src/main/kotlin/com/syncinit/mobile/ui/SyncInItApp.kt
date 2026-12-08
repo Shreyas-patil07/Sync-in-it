@@ -9,9 +9,11 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
+import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -44,6 +46,11 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.QrCodeScanner
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
@@ -70,6 +77,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
@@ -93,6 +101,9 @@ import kotlinx.coroutines.launch
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.syncinit.mobile.R
+import com.google.android.gms.mlkit.vision.codescanner.GmsBarcodeScannerOptions
+import com.google.android.gms.mlkit.vision.codescanner.GmsBarcodeScanning
+import com.google.mlkit.vision.barcode.common.Barcode
 import com.syncinit.mobile.network.NativeConnectionState
 import com.syncinit.mobile.protocol.NativeChatMessage
 import java.io.File
@@ -234,6 +245,35 @@ fun SyncInItApp(viewModel: SyncInItViewModel = viewModel()) {
             viewModel.uploadSelectedTrack(uri)
         }
     }
+    val qrScannerOptions = remember {
+        GmsBarcodeScannerOptions.Builder()
+            .setBarcodeFormats(Barcode.FORMAT_QR_CODE)
+            .enableAutoZoom()
+            .build()
+    }
+    val scanRoomQr = {
+        GmsBarcodeScanning.getClient(context, qrScannerOptions)
+            .startScan()
+            .addOnSuccessListener { barcode ->
+                val roomCode = SessionQr.parsePayload(barcode.rawValue)
+                if (roomCode == null) {
+                    Toast.makeText(
+                        context,
+                        "That is not a valid Sync In It session QR code.",
+                        Toast.LENGTH_LONG,
+                    ).show()
+                } else {
+                    viewModel.joinRoom(roomCode)
+                }
+            }
+            .addOnFailureListener {
+                Toast.makeText(
+                    context,
+                    "QR scanning is unavailable. Enter the room code manually.",
+                    Toast.LENGTH_LONG,
+                ).show()
+            }
+    }
 
     MaterialTheme(
         colorScheme = darkColorScheme(
@@ -350,6 +390,7 @@ fun SyncInItApp(viewModel: SyncInItViewModel = viewModel()) {
                         onCreateRoom = viewModel::createRoom,
                         onJoinRoom = viewModel::joinRoom,
                         onOpenSettings = openBackgroundSettings,
+                        onScanQr = scanRoomQr,
                     )
                 }
 
@@ -524,6 +565,7 @@ private fun EntryContent(
     onCreateRoom: () -> Unit,
     onJoinRoom: () -> Unit,
     onOpenSettings: () -> Unit,
+    onScanQr: () -> Unit,
 ) {
     when (state.connection) {
         NativeConnectionState.DISCONNECTED, NativeConnectionState.FAILED -> {
@@ -584,6 +626,15 @@ private fun EntryContent(
                         placeholder = { Text("Enter 8-character code", color = Quiet) },
                         colors = appFieldColors(),
                         shape = RoundedCornerShape(13.dp),
+                        trailingIcon = {
+                            IconButton(onClick = onScanQr) {
+                                Icon(
+                                    imageVector = Icons.Outlined.QrCodeScanner,
+                                    contentDescription = "Scan session QR code",
+                                    tint = Cyan,
+                                )
+                            }
+                        },
                         keyboardOptions = KeyboardOptions(
                             capitalization = KeyboardCapitalization.Characters,
                             keyboardType = KeyboardType.Ascii,
@@ -621,6 +672,7 @@ private fun RoomContent(
     onCopyRoomCode: () -> Unit,
 ) {
     val uriHandler = LocalUriHandler.current
+    var showSessionQr by remember(state.activeRoomCode) { mutableStateOf(false) }
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
         Panel {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -639,6 +691,13 @@ private fun RoomContent(
                         fontWeight = FontWeight.SemiBold,
                         fontSize = 27.sp,
                         letterSpacing = 2.sp,
+                    )
+                }
+                if (state.role == "Host") {
+                    SoftButton(
+                        text = "Show QR",
+                        onClick = { showSessionQr = true },
+                        enabled = !state.activeRoomCode.isNullOrBlank(),
                     )
                 }
                 SoftButton(text = "Copy", onClick = onCopyRoomCode)
@@ -958,6 +1017,56 @@ private fun RoomContent(
             )
         }
     }
+
+    if (showSessionQr) {
+        state.activeRoomCode?.let { roomCode ->
+            SessionQrDialog(roomCode = roomCode, onDismiss = { showSessionQr = false })
+        }
+    }
+}
+
+@Composable
+private fun SessionQrDialog(roomCode: String, onDismiss: () -> Unit) {
+    val qrBitmap = remember(roomCode) { SessionQr.createBitmap(roomCode) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = PanelColor,
+        title = {
+            Text("Join this session", color = Ink, fontWeight = FontWeight.SemiBold)
+        },
+        text = {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Image(
+                    bitmap = qrBitmap.asImageBitmap(),
+                    contentDescription = "Session QR code for room $roomCode",
+                    modifier = Modifier.size(232.dp),
+                    contentScale = ContentScale.Fit,
+                )
+                Text(
+                    "Scan with Sync In It on the joining device.",
+                    color = Muted,
+                    fontSize = 12.sp,
+                )
+                Text(
+                    roomCode,
+                    color = Ink,
+                    fontFamily = GeistMono,
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 17.sp,
+                    letterSpacing = 2.sp,
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Done", color = Cyan)
+            }
+        },
+    )
 }
 
 @Composable
