@@ -92,47 +92,57 @@ jobs:
           test -s "$APK"
           APK_SHA256="$(sha256sum "$APK" | cut -d ' ' -f 1)"
           NOTES_FILE="$RUNNER_TEMP/native-android-release-notes.md"
+          if [[ "$IS_PRODUCTION" == "true" ]]; then
+            RELEASE_TITLE="Sync In It"
+            RELEASE_HEADING="Sync In It · v\${VERSION_NAME}"
+            RELEASE_TYPE="Stable production release for Android."
+            RELEASE_VALIDATION="Validation details are recorded in the repository's CI runs and release history."
+          else
+            RELEASE_TITLE="Sync In It Android Preview v\${VERSION_NAME}"
+            RELEASE_HEADING="Sync In It Android Preview · v\${VERSION_NAME}"
+            RELEASE_TYPE="Engineering preview for Host-side music catalogue integration."
+            RELEASE_VALIDATION="Kotlin unit tests and the Android debug build passed in CI. Physical-device validation of catalogue download, room upload, Speaker download and multi-device playback is still pending."
+          fi
+
           cat > "$NOTES_FILE" <<EOF
-          <!-- syncinit-update:{"versionCode":${VERSION_CODE},"versionName":"${VERSION_NAME}","sha256":"${APK_SHA256}"} -->
+          <!-- syncinit-update:{"versionCode":\${VERSION_CODE},"versionName":"\${VERSION_NAME}","sha256":"\${APK_SHA256}"} -->
 
-          ## Sync In It · v${VERSION_NAME}
+          ## \${RELEASE_HEADING}
 
-          Stable production release for Android.
+          \${RELEASE_TYPE}
 
           ### What's new
-          - Minimal connection indicator beside "Listen together" with no status text.
-          - Newly uploaded queue tracks download and prepare on every connected device without interrupting the current song.
-          - Playback readiness includes the Host; Play stays unavailable until the Host's selected track is prepared locally.
-          - Compact Host transport controls in one row: previous (|◀), rewind (↶10), forward (10↷), and next (▶|).
-          - Per-device local timing calibration from −250 ms to +250 ms, with 1 ms slider precision, ±10 ms steps, and reset.
-          - Timing calibration is saved per device and immediately adjusts active local playback without changing the shared room timeline.
-          - Selecting a different track resets per-device readiness before synchronized playback can begin.
-          - Stop session action in the top-right header and a muted grey-red Leave room action.
-          - Larger centered intro branding that animates into the normal header layout.
+          - Host-only music discovery powered by Jam Track, initially using the Internet Archive catalogue.
+          - Search results are limited to CC0 1.0, CC BY 4.0 and CC BY-SA 4.0 licence metadata.
+          - Track cards show the source page, licence and attribution details before adding audio to a room.
+          - The Host downloads eligible audio into a verified temporary cache, then uploads it through the existing authenticated room endpoint.
+          - The existing local-file upload path, Speaker download flow, room protocol and scheduled playback remain unchanged.
+          - Licence metadata is supplied by uploaders and is not independent proof of copyright ownership; review the source before sharing.
 
-          ### Production details
-          - Permanently signed APK; compatible previous installations can update in place.
-          - In-app update metadata includes the version code, version name, and APK SHA-256.
-          - APK checksum is verified before installation.
+          ### Build and compatibility
+          - Version code: \${VERSION_CODE}
           - Minimum Android: 8.0 (API 26).
           - Package: com.syncinit.mobile
+
+          ### Validation
+          \${RELEASE_VALIDATION}
           EOF
 
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" "$APK" --clobber
             if [[ "$IS_PRODUCTION" == "true" ]]; then
-              gh release edit "$TAG" --title "Sync In It" --notes-file "$NOTES_FILE"
+              gh release edit "$TAG" --title "$RELEASE_TITLE" --notes-file "$NOTES_FILE"
             else
-              gh release edit "$TAG" --title "Sync In It" --notes-file "$NOTES_FILE" --prerelease
+              gh release edit "$TAG" --title "$RELEASE_TITLE" --notes-file "$NOTES_FILE" --prerelease
             fi
           else
             if [[ "$IS_PRODUCTION" == "true" ]]; then
               gh release create "$TAG" "$APK" --target "$GITHUB_SHA" \
-                --title "Sync In It" \
+                --title "$RELEASE_TITLE" \
                 --notes-file "$NOTES_FILE"
             else
               gh release create "$TAG" "$APK" --target "$GITHUB_SHA" \
-                --title "Sync In It" \
+                --title "$RELEASE_TITLE" \
                 --notes-file "$NOTES_FILE" \
                 --prerelease
             fi
