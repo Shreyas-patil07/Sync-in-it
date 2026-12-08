@@ -291,7 +291,12 @@ fun SyncInItApp(viewModel: SyncInItViewModel = viewModel()) {
                     .fillMaxSize()
                     .verticalScroll(rememberScrollState())
                     .imePadding()
-                    .padding(horizontal = 22.dp, vertical = 24.dp),
+                    .padding(
+                        start = 22.dp,
+                        top = 24.dp,
+                        end = 22.dp,
+                        bottom = if (state.connection == NativeConnectionState.IN_ROOM) 96.dp else 24.dp,
+                    ),
                 verticalArrangement = Arrangement.spacedBy(18.dp),
             ) {
                 BrandHeader(state.connection, viewModel::disconnect)
