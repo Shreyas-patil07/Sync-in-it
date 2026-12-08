@@ -93,6 +93,7 @@ class NativePlaybackService : Service() {
     private val readyReported = mutableSetOf<String>()
     private val serverReadyTrackIds = mutableSetOf<String>()
     private val readyRegistrationJobs = mutableMapOf<String, Job>()
+    private var autoPlayAfterReadinessTrackId: String? = null
     private var foregroundStarted = false
 
     override fun onCreate() {
@@ -159,8 +160,14 @@ class NativePlaybackService : Service() {
                     Player.STATE_BUFFERING -> _uiState.update {
                         it.copy(playbackMessage = "Buffering audio…", isPlaying = player.isPlaying)
                     }
-                    Player.STATE_ENDED -> _uiState.update {
-                        it.copy(playbackMessage = "Playback finished.", isPlaying = false)
+                    Player.STATE_ENDED -> {
+                        handlePlaylistTrackEnded()
+                        _uiState.update {
+                            it.copy(
+                                playbackMessage = if (it.loopPlaylistEnabled) "Preparing the next playlist track…" else "Playback finished.",
+                                isPlaying = false,
+                            )
+                        }
                     }
                     Player.STATE_IDLE -> _uiState.update { it.copy(isPlaying = false) }
                 }
@@ -206,6 +213,16 @@ class NativePlaybackService : Service() {
 
     fun onRoomCodeChanged(value: String) = _uiState.update {
         it.copy(roomCodeInput = value.uppercase().filter(Char::isLetterOrDigit).take(8))
+    }
+
+    fun setLoopPlaylistEnabled(enabled: Boolean) {
+        if (_uiState.value.role != "Host") return
+        _uiState.update {
+            it.copy(
+                loopPlaylistEnabled = enabled,
+                message = if (enabled) "Playlist loop enabled. Tracks will advance together." else "Playlist loop disabled.",
+            )
+        }
     }
 
     fun setTimingOffsetMs(value: Int) {
@@ -393,6 +410,7 @@ class NativePlaybackService : Service() {
     fun selectTrack(trackId: String) {
         val state = _uiState.value
         if (state.role != "Host") return
+        autoPlayAfterReadinessTrackId = null
         val selected = state.tracks.firstOrNull { it.track.id == trackId }?.track
         if (selected == null) {
             _uiState.update { it.copy(message = "That track is no longer in this room.") }
@@ -530,7 +548,8 @@ class NativePlaybackService : Service() {
                 val id = event.trackId
                 if (id != null) {
                     val localPeerId = _uiState.value.peerId
-                    if (localPeerId != null && localPeerId in event.readyPeerIds) {
+                    val localReadyOnServer = localPeerId != null && localPeerId in event.readyPeerIds
+                    if (localReadyOnServer) {
                         serverReadyTrackIds.add(id)
                         readyRegistrationJobs.remove(id)?.cancel()
                     } else {
@@ -546,6 +565,18 @@ class NativePlaybackService : Service() {
                                 totalPeers = event.totalPeers ?: item.totalPeers,
                             ) else item
                         })
+                    }
+
+                    val allDevicesReady = event.readyPeers != null &&
+                        event.totalPeers != null &&
+                        event.readyPeers >= event.totalPeers
+                    if (autoPlayAfterReadinessTrackId == id &&
+                        localReadyOnServer &&
+                        allDevicesReady &&
+                        activeTrackId == id
+                    ) {
+                        autoPlayAfterReadinessTrackId = null
+                        play()
                     }
                 }
             }
@@ -875,14 +906,68 @@ class NativePlaybackService : Service() {
         }
     }
 
+    fun reorderTracks(trackIds: List<String>) {
+        val state = _uiState.value
+        if (state.role != "Host") return
+        val currentIds = state.tracks.map { it.track.id }
+        if (trackIds.size != currentIds.size ||
+            trackIds.toSet().size != currentIds.size ||
+            trackIds.any { it !in currentIds }
+        ) {
+            _uiState.update { it.copy(message = "The new playlist order is invalid.") }
+            return
+        }
+        if (trackIds == currentIds) return
+        if (signaling.reorderTracks(trackIds)) {
+            _uiState.update { it.copy(message = "Session playlist order updated for everyone.") }
+        }
+    }
+
+    fun shuffleTracks() {
+        val ids = _uiState.value.tracks.map { it.track.id }
+        if (_uiState.value.role != "Host" || ids.size < 2) return
+        val shuffled = ids.shuffled().let { result ->
+            if (result == ids) result.drop(1) + result.first() else result
+        }
+        reorderTracks(shuffled)
+    }
+
     fun skipTrack(direction: Int) {
-        if (_uiState.value.role != "Host" || direction == 0) return
-        val tracks = _uiState.value.tracks
+        val state = _uiState.value
+        if (state.role != "Host" || direction == 0) return
+        val tracks = state.tracks
         val currentIndex = tracks.indexOfFirst { it.track.id == activeTrackId }
         if (currentIndex < 0) return
         val step = if (direction < 0) -1 else 1
-        val target = tracks.getOrNull(currentIndex + step) ?: return
+        val target = tracks.getOrNull(currentIndex + step)
+            ?: if (state.loopPlaylistEnabled) {
+                if (step > 0) tracks.firstOrNull() else tracks.lastOrNull()
+            } else {
+                null
+            }
+            ?: return
         selectTrack(target.track.id)
+    }
+
+    private fun handlePlaylistTrackEnded() {
+        val state = _uiState.value
+        if (state.role != "Host" || !state.loopPlaylistEnabled) return
+        val tracks = state.tracks
+        val currentIndex = tracks.indexOfFirst { it.track.id == activeTrackId }
+        if (currentIndex < 0 || tracks.isEmpty()) return
+
+        val next = tracks.getOrNull(currentIndex + 1) ?: tracks.first()
+        if (next.track.id == activeTrackId) {
+            seekTo(next.track.id, 0L)
+            return
+        }
+
+        autoPlayAfterReadinessTrackId = next.track.id
+        if (signaling.selectTrack(next.track.id)) {
+            _uiState.update { it.copy(message = "Loading ${next.track.name} for synchronized playback…") }
+        } else {
+            autoPlayAfterReadinessTrackId = null
+        }
     }
 
     private fun refreshPlaybackProgress() {
@@ -1002,6 +1087,7 @@ class NativePlaybackService : Service() {
         readyRegistrationJobs.values.forEach { it.cancel() }
         readyRegistrationJobs.clear()
         serverReadyTrackIds.clear()
+        autoPlayAfterReadinessTrackId = null
         player.stop()
         player.clearMediaItems()
         _uiState.update {
@@ -1018,6 +1104,7 @@ class NativePlaybackService : Service() {
                 playbackDurationMs = 0L,
                 clockRttMs = null,
                 clockOffsetMs = null,
+                loopPlaylistEnabled = false,
             )
         }
     }
