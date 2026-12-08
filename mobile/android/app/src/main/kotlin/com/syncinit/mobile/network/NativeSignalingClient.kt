@@ -108,6 +108,7 @@ class NativeSignalingClient(
     fun sendChatMessage(message: String) = send(NativeProtocol.chatMessage(message, requestId()))
     fun reportTrackReady(trackId: String) = send(NativeProtocol.trackReady(trackId))
     fun selectTrack(trackId: String) = send(NativeProtocol.selectTrack(trackId, requestId()))
+    fun reorderTracks(trackIds: List<String>) = send(NativeProtocol.reorderTracks(trackIds, requestId()))
     fun requestPlay(trackId: String, positionSeconds: Double) =
         send(NativeProtocol.playRequest(trackId, positionSeconds, requestId()))
     fun requestPause() = send(NativeProtocol.pauseRequest(requestId()))

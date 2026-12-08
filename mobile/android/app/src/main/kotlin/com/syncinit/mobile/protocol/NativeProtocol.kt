@@ -5,6 +5,7 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
@@ -104,6 +105,12 @@ object NativeProtocol {
         put("type", "select-track")
         put("requestId", requestId)
         put("trackId", trackId)
+    }
+
+    fun reorderTracks(trackIds: List<String>, requestId: String) = buildJsonObject {
+        put("type", "reorder-tracks")
+        put("requestId", requestId)
+        put("trackIds", JsonArray(trackIds.map(::JsonPrimitive)))
     }
 
     fun trackReady(trackId: String) = buildJsonObject {

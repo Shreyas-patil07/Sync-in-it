@@ -50,6 +50,7 @@ data class SyncInItUiState(
     val catalogTracks: List<CatalogTrack> = emptyList(),
     val isSearchingCatalog: Boolean = false,
     val preparingCatalogTrackId: String? = null,
+    val loopPlaylistEnabled: Boolean = false,
 )
 
 class SyncInItViewModel(application: Application) : AndroidViewModel(application) {
@@ -135,6 +136,11 @@ class SyncInItViewModel(application: Application) : AndroidViewModel(application
         playbackService?.joinRoom() ?: setServiceUnavailableMessage()
     }
 
+    fun joinRoom(roomCode: String) {
+        onRoomCodeChanged(roomCode)
+        playbackService?.joinRoom() ?: setServiceUnavailableMessage()
+    }
+
     fun uploadSelectedTrack(uri: Uri) {
         playbackService?.uploadSelectedTrack(uri) ?: setServiceUnavailableMessage()
     }
@@ -177,6 +183,18 @@ class SyncInItViewModel(application: Application) : AndroidViewModel(application
 
     fun skipTrack(direction: Int) {
         playbackService?.skipTrack(direction) ?: setServiceUnavailableMessage()
+    }
+
+    fun setLoopPlaylistEnabled(enabled: Boolean) {
+        playbackService?.setLoopPlaylistEnabled(enabled) ?: setServiceUnavailableMessage()
+    }
+
+    fun reorderTracks(trackIds: List<String>) {
+        playbackService?.reorderTracks(trackIds) ?: setServiceUnavailableMessage()
+    }
+
+    fun shuffleTracks() {
+        playbackService?.shuffleTracks() ?: setServiceUnavailableMessage()
     }
 
     fun sendChatMessage(message: String): Boolean =
