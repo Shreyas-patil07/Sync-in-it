@@ -5,7 +5,7 @@ import android.graphics.Bitmap
 import android.graphics.Color
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.EncodeHintType
-import com.google.zxing.QRCodeWriter
+import com.google.zxing.qrcode.QRCodeWriter
 import java.util.Locale
 
 internal object SessionQr {
@@ -32,7 +32,7 @@ internal object SessionQr {
         return Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888).also { bitmap ->
             for (y in 0 until size) {
                 for (x in 0 until size) {
-                    bitmap.setPixel(x, y, if (matrix[x, y]) Color.BLACK else Color.WHITE)
+                    bitmap.setPixel(x, y, if (matrix.get(x, y)) Color.BLACK else Color.WHITE)
                 }
             }
         }
