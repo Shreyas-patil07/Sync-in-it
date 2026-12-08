@@ -73,7 +73,7 @@ jobs:
         if: ${{ github.event_name != 'pull_request' && (startsWith(github.ref, 'refs/heads/release/') || contains(github.event.head_commit.message, '[publish-native-android-preview]') || contains(github.event.head_commit.message, '[publish-native-android-production]')) }}
         uses: actions/upload-artifact@v4
         with:
-          name: sync-in-it-native-android-v0.5.1-signed
+          name: sync-in-it-native-android-v0.5.2-signed
           path: mobile/android/app/build/outputs/apk/release/app-release.apk
           if-no-files-found: error
           retention-days: 30
@@ -105,7 +105,7 @@ jobs:
             RELEASE_TITLE="Sync In It"
             RELEASE_HEADING="Sync In It · v${VERSION_NAME}"
             RELEASE_TYPE="Stable production release for Android."
-            RELEASE_VALIDATION="Validation details are recorded in the repository's CI runs and release history."
+            RELEASE_VALIDATION="Kotlin unit tests and signed release APK assembly passed in CI. Physical multi-device playback alignment and long-duration session behavior have not yet been independently validated on hardware."
           else
             RELEASE_TITLE="Sync In It Android Preview v${VERSION_NAME}"
             RELEASE_HEADING="Sync In It Android Preview · v${VERSION_NAME}"
