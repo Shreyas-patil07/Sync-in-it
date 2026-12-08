@@ -73,7 +73,7 @@ jobs:
         if: ${{ github.event_name != 'pull_request' && (startsWith(github.ref, 'refs/heads/release/') || contains(github.event.head_commit.message, '[publish-native-android-preview]') || contains(github.event.head_commit.message, '[publish-native-android-production]')) }}
         uses: actions/upload-artifact@v4
         with:
-          name: sync-in-it-native-android-v0.5-signed
+          name: sync-in-it-native-android-v0.5.1-signed
           path: mobile/android/app/build/outputs/apk/release/app-release.apk
           if-no-files-found: error
           retention-days: 30
@@ -109,8 +109,8 @@ jobs:
           else
             RELEASE_TITLE="Sync In It Android Preview v${VERSION_NAME}"
             RELEASE_HEADING="Sync In It Android Preview · v${VERSION_NAME}"
-            RELEASE_TYPE="Engineering preview for Host-side music catalogue integration."
-            RELEASE_VALIDATION="Kotlin unit tests and the Android debug build passed in CI. Physical-device validation of catalogue download, room upload, Speaker download and multi-device playback is still pending."
+            RELEASE_TYPE="Engineering preview focused on shared playback reliability and room controls."
+            RELEASE_VALIDATION="Kotlin unit tests and the signed Android APK build passed in CI. Physical multi-device validation of A → B → A track reselection is still pending."
           fi
 
           cat > "$NOTES_FILE" <<EOF
@@ -121,12 +121,12 @@ jobs:
           ${RELEASE_TYPE}
 
           ### What's new
-          - Host-only music discovery powered by Jam Track, initially using the Internet Archive catalogue.
-          - Search results are limited to CC0 1.0, CC BY 4.0 and CC BY-SA 4.0 licence metadata.
-          - Track cards show the source page, licence and attribution details before adding audio to a room.
-          - The Host downloads eligible audio into a verified temporary cache, then uploads it through the existing authenticated room endpoint.
-          - The existing local-file upload path, Speaker download flow, room protocol and scheduled playback remain unchanged.
-          - Licence metadata is supplied by uploaders and is not independent proof of copyright ownership; review the source before sharing.
+          - Restore per-device readiness when switching between queued tracks and returning to a previously played track.
+          - Confirm readiness from the server per peer; retry track-ready registration when the acknowledgement is delayed or missed.
+          - Associate ExoPlayer READY callbacks with the active room track ID to reject stale readiness callbacks.
+          - Keep synchronized Play gated until every connected device is confirmed ready for the selected track.
+          - Add shared playlist ordering and loop playback controls, plus QR-based room joining.
+          - Retain the Host-only Jam Track catalogue flow and the existing local-file upload path.
 
           ### Build and compatibility
           - Version code: ${VERSION_CODE}
