@@ -70,6 +70,7 @@ jobs:
                     gradle --no-daemon --stacktrace assembleRelease
 
       - name: Upload signed release APK
+        if: ${{ github.event_name != 'pull_request' && (startsWith(github.ref, 'refs/heads/release/') || contains(github.event.head_commit.message, '[publish-native-android-preview]') || contains(github.event.head_commit.message, '[publish-native-android-production]')) }}
         uses: actions/upload-artifact@v4
         with:
           name: sync-in-it-native-android-v0.5-signed
