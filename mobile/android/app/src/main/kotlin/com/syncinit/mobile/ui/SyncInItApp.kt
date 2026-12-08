@@ -74,6 +74,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -321,6 +322,9 @@ fun SyncInItApp(viewModel: SyncInItViewModel = viewModel()) {
                     RoomContent(
                         state = state,
                         onUpload = { audioPicker.launch(arrayOf("audio/*")) },
+                        onCatalogQueryChange = viewModel::onCatalogQueryChanged,
+                        onSearchCatalog = viewModel::searchCatalog,
+                        onAddCatalogTrack = viewModel::addCatalogTrack,
                         onSelectTrack = viewModel::selectTrack,
                         onPlay = viewModel::play,
                         onPause = viewModel::pause,
@@ -602,6 +606,9 @@ private fun EntryContent(
 private fun RoomContent(
     state: SyncInItUiState,
     onUpload: () -> Unit,
+    onCatalogQueryChange: (String) -> Unit,
+    onSearchCatalog: () -> Unit,
+    onAddCatalogTrack: (String) -> Unit,
     onSelectTrack: (String) -> Unit,
     onPlay: () -> Unit,
     onPause: () -> Unit,
@@ -613,6 +620,7 @@ private fun RoomContent(
     onLeave: () -> Unit,
     onCopyRoomCode: () -> Unit,
 ) {
+    val uriHandler = LocalUriHandler.current
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
         Panel {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -644,6 +652,105 @@ private fun RoomContent(
                 enabled = !state.isUploading,
                 modifier = Modifier.fillMaxWidth(),
             )
+        }
+
+
+        if (state.role == "Host") {
+            Panel {
+                Text(
+                    "DISCOVER MUSIC",
+                    color = Quiet,
+                    fontSize = 9.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    letterSpacing = 1.4.sp,
+                )
+                OutlinedTextField(
+                    value = state.catalogQuery,
+                    onValueChange = onCatalogQueryChange,
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true,
+                    label = { Text("Search by track or artist") },
+                    placeholder = { Text("Try a genre, title or artist") },
+                    enabled = !state.isUploading && !state.isSearchingCatalog,
+                )
+                BrandButton(
+                    text = if (state.isSearchingCatalog) "Searching…" else "Search music",
+                    onClick = onSearchCatalog,
+                    enabled = state.catalogQuery.trim().length >= 2 &&
+                        !state.isSearchingCatalog && !state.isUploading,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Text(
+                    "Internet Archive results only. Licence details are uploader-provided; check the source before sharing.",
+                    color = Quiet,
+                    fontSize = 10.sp,
+                    lineHeight = 15.sp,
+                )
+                state.catalogTracks.forEach { catalogTrack ->
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(PanelRaised, RoundedCornerShape(12.dp))
+                            .padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(5.dp),
+                    ) {
+                        Text(
+                            catalogTrack.title,
+                            color = Ink,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            catalogTrack.artist,
+                            color = Muted,
+                            fontSize = 11.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            "${catalogTrack.rights?.licenseName ?: "Licence unavailable"} · " +
+                                if (catalogTrack.rights?.attributionRequired == true) "Attribution required" else "No attribution requirement recorded",
+                            color = Quiet,
+                            fontSize = 10.sp,
+                        )
+                        catalogTrack.rights?.attributionText?.let { attribution ->
+                            Text(
+                                attribution,
+                                color = Quiet,
+                                fontSize = 10.sp,
+                                lineHeight = 14.sp,
+                            )
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.End,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            TextButton(
+                                onClick = { runCatching { uriHandler.openUri(catalogTrack.sourcePageUrl) } },
+                            ) {
+                                Text("Source")
+                            }
+                            TextButton(
+                                onClick = { onAddCatalogTrack(catalogTrack.id) },
+                                enabled = !state.isUploading && state.preparingCatalogTrackId == null,
+                            ) {
+                                Text(
+                                    if (state.preparingCatalogTrackId == catalogTrack.id) "Preparing…"
+                                    else "Add to room",
+                                )
+                            }
+                        }
+                    }
+                }
+                if (state.isSearchingCatalog) {
+                    Text("Searching eligible audio items…", color = Muted, fontSize = 11.sp)
+                } else if (state.catalogQuery.length >= 2 && state.catalogTracks.isEmpty()) {
+                    Text("No eligible results yet. Search to load matching tracks.", color = Quiet, fontSize = 11.sp)
+                }
+            }
         }
 
         if (state.tracks.isNotEmpty()) {

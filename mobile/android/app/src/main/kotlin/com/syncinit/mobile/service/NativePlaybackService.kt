@@ -34,6 +34,12 @@ import com.syncinit.mobile.protocol.NativeServerEvent
 import com.syncinit.mobile.protocol.NativeTrack
 import com.syncinit.mobile.ui.NativeTrackUi
 import com.syncinit.mobile.ui.SyncInItUiState
+import dev.jamtrack.JamTrack
+import dev.jamtrack.cache.AudioCache
+import dev.jamtrack.cache.AudioDownloadManager
+import dev.jamtrack.provider.InternetArchiveProvider
+import dev.jamtrack.provider.ProviderRegistry
+import java.io.File
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -66,6 +72,8 @@ class NativePlaybackService : Service() {
 
     private lateinit var signaling: NativeSignalingClient
     private lateinit var mediaTransfer: MediaTransferClient
+    private lateinit var jamTrack: JamTrack
+    private lateinit var jamTrackCache: AudioCache
     private lateinit var player: ExoPlayer
     private lateinit var preloader: ExoPlayer
     private var hostToken: String? = null
@@ -97,6 +105,22 @@ class NativePlaybackService : Service() {
         createNotificationChannel()
         signaling = NativeSignalingClient()
         mediaTransfer = MediaTransferClient()
+        jamTrackCache = AudioCache(
+            directory = File(cacheDir, "jam-track"),
+            maxBytes = 200L * 1024 * 1024,
+            maxAgeMillis = 6L * 60 * 60 * 1000,
+        )
+        jamTrackCache.cleanup()
+        val providerRegistry = ProviderRegistry().apply {
+            register(InternetArchiveProvider(maxFileBytes = MediaTransferClient.MAX_TRACK_BYTES))
+        }
+        jamTrack = JamTrack(
+            providers = providerRegistry,
+            downloader = AudioDownloadManager(
+                cache = jamTrackCache,
+                maxTrackBytes = MediaTransferClient.MAX_TRACK_BYTES,
+            ),
+        )
         player = ExoPlayer.Builder(this)
             .setWakeMode(C.WAKE_MODE_LOCAL)
             .build()
@@ -241,6 +265,124 @@ class NativePlaybackService : Service() {
             } catch (error: Throwable) {
                 _uiState.update {
                     it.copy(isUploading = false, message = error.message ?: "Audio upload failed.")
+                }
+            }
+        }
+    }
+
+
+    fun updateCatalogQuery(value: String) {
+        _uiState.update { it.copy(catalogQuery = value.take(100)) }
+    }
+
+    fun searchCatalog() {
+        val state = _uiState.value
+        if (state.role != "Host") {
+            _uiState.update { it.copy(message = "Only the Host can search for music.") }
+            return
+        }
+        val query = state.catalogQuery.trim()
+        if (query.length < 2) {
+            _uiState.update { it.copy(message = "Enter at least two characters to search.") }
+            return
+        }
+        if (state.isSearchingCatalog || state.isUploading) return
+
+        serviceScope.launch {
+            _uiState.update {
+                it.copy(
+                    isSearchingCatalog = true,
+                    catalogTracks = emptyList(),
+                    message = "Searching Internet Archive…",
+                )
+            }
+            try {
+                val result = jamTrack.search(query, limitPerProvider = 30)
+                _uiState.update {
+                    it.copy(
+                        isSearchingCatalog = false,
+                        catalogTracks = result.tracks,
+                        message = when {
+                            result.tracks.isNotEmpty() -> "Found ${result.tracks.size} eligible tracks. Review the source and licence before adding."
+                            result.failures.isNotEmpty() -> "The music provider could not complete the search. Try again later."
+                            else -> "No tracks with supported redistribution licences were found."
+                        },
+                    )
+                }
+            } catch (error: CancellationException) {
+                _uiState.update { it.copy(isSearchingCatalog = false) }
+                throw error
+            } catch (error: Throwable) {
+                _uiState.update {
+                    it.copy(
+                        isSearchingCatalog = false,
+                        message = error.message ?: "Music search failed.",
+                    )
+                }
+            }
+        }
+    }
+
+    fun addCatalogTrack(trackId: String) {
+        val state = _uiState.value
+        val selection = state.catalogTracks.firstOrNull { it.id == trackId }
+        val roomCode = state.activeRoomCode
+        val token = hostToken
+        if (state.role != "Host" || roomCode == null || token == null) {
+            _uiState.update { it.copy(message = "Only the Host can add catalogue tracks.") }
+            return
+        }
+        if (selection == null) {
+            _uiState.update { it.copy(message = "That catalogue result is no longer available. Search again.") }
+            return
+        }
+        if (state.isUploading || state.preparingCatalogTrackId != null) return
+
+        serviceScope.launch {
+            _uiState.update {
+                it.copy(
+                    isUploading = true,
+                    preparingCatalogTrackId = trackId,
+                    message = "Preparing ${selection.title}…",
+                    playbackMessage = "Preparing catalogue audio.",
+                )
+            }
+            try {
+                val prepared = jamTrack.prepareForSession(selection)
+                val current = _uiState.value
+                check(
+                    current.role == "Host" &&
+                        current.activeRoomCode == roomCode &&
+                        hostToken == token
+                ) { "The room changed while the catalogue track was being prepared. Search and add it again." }
+
+                val uploaded = mediaTransfer.uploadTrack(
+                    baseUrl = BuildConfig.MEDIA_BASE_URL,
+                    roomCode = roomCode,
+                    hostToken = token,
+                    file = prepared.file,
+                    fileName = prepared.fileName,
+                    contentType = prepared.contentType,
+                )
+                _uiState.update {
+                    it.copy(
+                        isUploading = false,
+                        preparingCatalogTrackId = null,
+                        message = "Uploaded ${uploaded.name} to the room queue. Current playback was left unchanged.",
+                    )
+                }
+            } catch (error: CancellationException) {
+                _uiState.update {
+                    it.copy(isUploading = false, preparingCatalogTrackId = null)
+                }
+                throw error
+            } catch (error: Throwable) {
+                _uiState.update {
+                    it.copy(
+                        isUploading = false,
+                        preparingCatalogTrackId = null,
+                        message = error.message ?: "Could not prepare or upload the catalogue track.",
+                    )
                 }
             }
         }
