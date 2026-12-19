@@ -1788,7 +1788,7 @@ private fun RoomChatSheet(
         dragHandle = {
             Box(
                 Modifier.padding(top = 8.dp, bottom = 5.dp).size(width = 38.dp, height = 4.dp)
-                    .clip(CircleShape).background(Color.White.copy(alpha = .22f)),
+                    .clip(CircleShape).background(Quiet.copy(alpha = 0.42f)),
             )
         },
     ) {
