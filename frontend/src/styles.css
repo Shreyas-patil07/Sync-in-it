@@ -945,7 +945,7 @@ a:hover .arrow-symbol, button:hover .arrow-symbol { transform: translateX(3px); 
   color: #f5f7ff;
   background: #29354d;
   box-shadow: 0 2px 7px rgba(0,0,0,.18), inset 0 1px rgba(255,255,255,.06);
-  transform: translateX(40px) rotate(180deg);
+  transform: translateX(40px);
 }
 :root[data-theme="dark"] .theme-switch-label-dark { color: #f5f7ff; }
 .theme-switch:focus-visible {
@@ -971,7 +971,7 @@ a:hover .arrow-symbol, button:hover .arrow-symbol { transform: translateX(3px); 
 }
 @media (max-width: 380px) {
   .theme-switch { width: 108px; height: 39px; }
-  :root[data-theme="dark"] .theme-switch-thumb { transform: translateX(38px) rotate(180deg); }
+  :root[data-theme="dark"] .theme-switch-thumb { transform: translateX(38px); }
   .theme-switch-thumb { width: 62px; }
 }
 @media (prefers-reduced-motion: reduce) {
