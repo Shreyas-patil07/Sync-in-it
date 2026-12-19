@@ -2,6 +2,9 @@
 package com.syncinit.mobile.ui
 
 import android.Manifest
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Intent
@@ -10,13 +13,21 @@ import android.net.Uri
 import android.os.Build
 import android.provider.Settings
 import android.widget.Toast
+import android.view.View
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -44,6 +55,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.toggleable
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.AlertDialog
@@ -52,6 +64,8 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.SmallFloatingActionButton
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ChatBubbleOutline
+import androidx.compose.material.icons.outlined.NightsStay
+import androidx.compose.material.icons.outlined.WbSunny
 import androidx.compose.material.icons.outlined.QrCodeScanner
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
@@ -62,30 +76,40 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
 import androidx.compose.material3.Typography
+import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.SpanStyle
@@ -116,14 +140,118 @@ import java.util.Locale
 import kotlin.math.log2
 import kotlin.math.roundToInt
 
-private val Page = Color(0xFF050610)
-private val PanelColor = Color(0xFF0E1220)
-private val PanelRaised = Color(0xFF141A2C)
-private val Ink = Color(0xFFF4F5FF)
-private val Muted = Color(0xFFAAB2CA)
-private val Quiet = Color(0xFF7E89A8)
-private val Line = Color(0x21D2DCFF)
-private val Cyan = Color(0xFF20DFF2)
+private data class AppPalette(
+    val page: Color,
+    val panel: Color,
+    val panelRaised: Color,
+    val ink: Color,
+    val muted: Color,
+    val quiet: Color,
+    val line: Color,
+    val cyan: Color,
+    val secondary: Color,
+    val dangerSurface: Color,
+    val dangerLine: Color,
+    val dangerInk: Color,
+    val error: Color,
+    val selectedSurface: Color,
+    val accentText: Color,
+    val chatBubble: Color,
+    val online: Color,
+    val connecting: Color,
+    val offline: Color,
+    val softSurface: Color,
+)
+
+private val DarkPalette = AppPalette(
+    page = Color(0xFF050610),
+    panel = Color(0xFF0E1220),
+    panelRaised = Color(0xFF141A2C),
+    ink = Color(0xFFF4F5FF),
+    muted = Color(0xFFAAB2CA),
+    quiet = Color(0xFF7E89A8),
+    line = Color(0x21D2DCFF),
+    cyan = Color(0xFF20DFF2),
+    secondary = Color(0xFFB69BF7),
+    dangerSurface = DangerSurface,
+    dangerLine = DangerLine,
+    dangerInk = DangerInk,
+    error = ErrorColor,
+    selectedSurface = SelectedSurface,
+    accentText = AccentText,
+    chatBubble = ChatBubble,
+    online = Online,
+    connecting = Connecting,
+    offline = Offline,
+    softSurface = SoftSurface,
+)
+
+private val LightPalette = AppPalette(
+    page = Color(0xFFF5F7FB),
+    panel = Color(0xFFFFFFFF),
+    panelRaised = Color(0xFFEEF2F8),
+    ink = Color(0xFF172033),
+    muted = Color(0xFF58657A),
+    quiet = Color(0xFF778399),
+    line = Color(0x24172033),
+    cyan = Color(0xFF087F91),
+    secondary = Color(0xFF7048A8),
+    dangerSurface = Color(0xFFFFF1F3),
+    dangerLine = Color(0xFFE7BEC7),
+    dangerInk = Color(0xFFA12D41),
+    error = Color(0xFFB42336),
+    selectedSurface = Color(0xFFE8F0F9),
+    accentText = Color(0xFF087F91),
+    chatBubble = Color(0xFFE5ECF7),
+    online = Color(0xFF14815C),
+    connecting = Color(0xFFA56611),
+    offline = Color(0xFF667085),
+    softSurface = Color(0xFFF1F4F9),
+)
+
+private val LocalAppPalette = staticCompositionLocalOf { DarkPalette }
+
+private val Page: Color
+    @Composable get() = LocalAppPalette.current.page
+private val PanelColor: Color
+    @Composable get() = LocalAppPalette.current.panel
+private val PanelRaised: Color
+    @Composable get() = LocalAppPalette.current.panelRaised
+private val Ink: Color
+    @Composable get() = LocalAppPalette.current.ink
+private val Muted: Color
+    @Composable get() = LocalAppPalette.current.muted
+private val Quiet: Color
+    @Composable get() = LocalAppPalette.current.quiet
+private val Line: Color
+    @Composable get() = LocalAppPalette.current.line
+private val Cyan: Color
+    @Composable get() = LocalAppPalette.current.cyan
+private val Secondary: Color
+    @Composable get() = LocalAppPalette.current.secondary
+private val DangerSurface: Color
+    @Composable get() = LocalAppPalette.current.dangerSurface
+private val DangerLine: Color
+    @Composable get() = LocalAppPalette.current.dangerLine
+private val DangerInk: Color
+    @Composable get() = LocalAppPalette.current.dangerInk
+private val ErrorColor: Color
+    @Composable get() = LocalAppPalette.current.error
+private val SelectedSurface: Color
+    @Composable get() = LocalAppPalette.current.selectedSurface
+private val AccentText: Color
+    @Composable get() = LocalAppPalette.current.accentText
+private val ChatBubble: Color
+    @Composable get() = LocalAppPalette.current.chatBubble
+private val Online: Color
+    @Composable get() = LocalAppPalette.current.online
+private val Connecting: Color
+    @Composable get() = LocalAppPalette.current.connecting
+private val Offline: Color
+    @Composable get() = LocalAppPalette.current.offline
+private val SoftSurface: Color
+    @Composable get() = LocalAppPalette.current.softSurface
+
 private val BrandGradient = listOf(
     Color(0xFF20DFF2),
     Color(0xFF2474FF),
@@ -172,10 +300,29 @@ private val BrandTypography = BaseTypography.copy(
     labelSmall = BaseTypography.labelSmall.copy(fontFamily = Geist),
 )
 
+private tailrec fun Context.findActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findActivity()
+    else -> null
+}
+
 @Composable
 fun SyncInItApp(viewModel: SyncInItViewModel = viewModel()) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    val activity = remember(context) { context.findActivity() }
+    val themePreferences = remember(context) {
+        context.getSharedPreferences("sync_in_it_preferences", Context.MODE_PRIVATE)
+    }
+    var isDarkTheme by remember(themePreferences) {
+        mutableStateOf(themePreferences.getBoolean("dark_theme", true))
+    }
+    val changeTheme: (Boolean) -> Unit = { nextTheme ->
+        if (nextTheme != isDarkTheme) {
+            themePreferences.edit().putBoolean("dark_theme", nextTheme).apply()
+            isDarkTheme = nextTheme
+        }
+    }
     var chatOpen by remember { mutableStateOf(false) }
     var introStarted by remember { mutableStateOf(false) }
     var showIntro by remember { mutableStateOf(true) }
@@ -285,22 +432,78 @@ fun SyncInItApp(viewModel: SyncInItViewModel = viewModel()) {
         Unit
     }
 
+    val targetPalette = if (isDarkTheme) DarkPalette else LightPalette
+    val paletteAnimation = tween<Color>(durationMillis = 750, easing = FastOutSlowInEasing)
+    val animatedPalette = AppPalette(
+        page = animateColorAsState(targetPalette.page, paletteAnimation, label = "themePage").value,
+        panel = animateColorAsState(targetPalette.panel, paletteAnimation, label = "themePanel").value,
+        panelRaised = animateColorAsState(targetPalette.panelRaised, paletteAnimation, label = "themePanelRaised").value,
+        ink = animateColorAsState(targetPalette.ink, paletteAnimation, label = "themeInk").value,
+        muted = animateColorAsState(targetPalette.muted, paletteAnimation, label = "themeMuted").value,
+        quiet = animateColorAsState(targetPalette.quiet, paletteAnimation, label = "themeQuiet").value,
+        line = animateColorAsState(targetPalette.line, paletteAnimation, label = "themeLine").value,
+        cyan = animateColorAsState(targetPalette.cyan, paletteAnimation, label = "themeCyan").value,
+        secondary = animateColorAsState(targetPalette.secondary, paletteAnimation, label = "themeSecondary").value,
+        dangerSurface = animateColorAsState(targetPalette.dangerSurface, paletteAnimation, label = "themeDangerSurface").value,
+        dangerLine = animateColorAsState(targetPalette.dangerLine, paletteAnimation, label = "themeDangerLine").value,
+        dangerInk = animateColorAsState(targetPalette.dangerInk, paletteAnimation, label = "themeDangerInk").value,
+        error = animateColorAsState(targetPalette.error, paletteAnimation, label = "themeError").value,
+        selectedSurface = animateColorAsState(targetPalette.selectedSurface, paletteAnimation, label = "themeSelectedSurface").value,
+        accentText = animateColorAsState(targetPalette.accentText, paletteAnimation, label = "themeAccentText").value,
+        chatBubble = animateColorAsState(targetPalette.chatBubble, paletteAnimation, label = "themeChatBubble").value,
+        online = animateColorAsState(targetPalette.online, paletteAnimation, label = "themeOnline").value,
+        connecting = animateColorAsState(targetPalette.connecting, paletteAnimation, label = "themeConnecting").value,
+        offline = animateColorAsState(targetPalette.offline, paletteAnimation, label = "themeOffline").value,
+        softSurface = animateColorAsState(targetPalette.softSurface, paletteAnimation, label = "themeSoftSurface").value,
+    )
+    val colorScheme = if (isDarkTheme) {
+        darkColorScheme(
+            primary = animatedPalette.cyan,
+            onPrimary = animatedPalette.page,
+            background = animatedPalette.page,
+            surface = animatedPalette.panel,
+            surfaceVariant = animatedPalette.panelRaised,
+            onSurface = animatedPalette.ink,
+            onSurfaceVariant = animatedPalette.muted,
+            onBackground = animatedPalette.ink,
+            secondary = animatedPalette.secondary,
+            outline = animatedPalette.line,
+        )
+    } else {
+        lightColorScheme(
+            primary = animatedPalette.cyan,
+            onPrimary = Color.White,
+            background = animatedPalette.page,
+            surface = animatedPalette.panel,
+            surfaceVariant = animatedPalette.panelRaised,
+            onSurface = animatedPalette.ink,
+            onSurfaceVariant = animatedPalette.muted,
+            onBackground = animatedPalette.ink,
+            secondary = animatedPalette.secondary,
+            outline = animatedPalette.line,
+        )
+    }
+
     MaterialTheme(
-        colorScheme = darkColorScheme(
-            primary = Cyan,
-            onPrimary = Page,
-            background = Page,
-            surface = PanelColor,
-            surfaceVariant = PanelRaised,
-            onSurface = Ink,
-            onSurfaceVariant = Muted,
-            onBackground = Ink,
-            secondary = Color(0xFFB69BF7),
-            outline = Line,
-        ),
+        colorScheme = colorScheme,
         typography = BrandTypography,
     ) {
-        BoxWithConstraints(Modifier.fillMaxSize().background(Page)) {
+        CompositionLocalProvider(LocalAppPalette provides animatedPalette) {
+            SideEffect {
+                activity?.window?.let { window ->
+                    window.statusBarColor = animatedPalette.page.toArgb()
+                    window.navigationBarColor = animatedPalette.page.toArgb()
+                    val currentFlags = window.decorView.systemUiVisibility
+                    window.decorView.systemUiVisibility = if (isDarkTheme) {
+                        currentFlags and View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR.inv() and
+                            View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR.inv()
+                    } else {
+                        currentFlags or View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or
+                            View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
+                    }
+                }
+            }
+            BoxWithConstraints(Modifier.fillMaxSize().background(Page)) {
             Column(
                 modifier = Modifier
                     .fillMaxSize()
@@ -314,7 +517,7 @@ fun SyncInItApp(viewModel: SyncInItViewModel = viewModel()) {
                     ),
                 verticalArrangement = Arrangement.spacedBy(SectionGap),
             ) {
-                BrandHeader(state.connection, viewModel::disconnect)
+                BrandHeader(state.connection, isDarkTheme, changeTheme, viewModel::disconnect)
 
                 availableUpdate?.let { update ->
                     Panel {
@@ -325,7 +528,7 @@ fun SyncInItApp(viewModel: SyncInItViewModel = viewModel()) {
                             ) {
                                 Text(
                                     "UPDATE AVAILABLE",
-                                    color = Color(0xFF91EAF6),
+                                    color = AccentText,
                                     fontSize = 9.sp,
                                     fontWeight = FontWeight.SemiBold,
                                     letterSpacing = 1.3.sp,
@@ -502,16 +705,68 @@ fun SyncInItApp(viewModel: SyncInItViewModel = viewModel()) {
             }
         }
     }
+    }
 }
 
 @Composable
-private fun BrandHeader(connection: NativeConnectionState, onStopSession: () -> Unit) {
+private fun BrandHeader(
+    connection: NativeConnectionState,
+    isDarkTheme: Boolean,
+    onThemeChange: (Boolean) -> Unit,
+    onStopSession: () -> Unit,
+) {
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val compactHeader = maxWidth < 320.dp
+        if (compactHeader) {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    BrandIdentity()
+                    Spacer(Modifier.weight(1f))
+                    ThemeSwitch(isDark = isDarkTheme, onThemeChange = onThemeChange)
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End,
+                ) {
+                    StopSessionButton(
+                        enabled = connection != NativeConnectionState.DISCONNECTED &&
+                            connection != NativeConnectionState.FAILED,
+                        onClick = onStopSession,
+                    )
+                }
+            }
+        } else {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                BrandIdentity()
+                Spacer(Modifier.width(8.dp))
+                ThemeSwitch(isDark = isDarkTheme, onThemeChange = onThemeChange)
+                Spacer(Modifier.weight(1f))
+                StopSessionButton(
+                    enabled = connection != NativeConnectionState.DISCONNECTED &&
+                        connection != NativeConnectionState.FAILED,
+                    onClick = onStopSession,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun BrandIdentity() {
     Row(
-        modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        androidx.compose.foundation.Image(
+        Image(
             painter = painterResource(R.drawable.sync_in_it_logo),
             contentDescription = "Sync In It",
             modifier = Modifier.size(26.dp),
@@ -531,24 +786,192 @@ private fun BrandHeader(connection: NativeConnectionState, onStopSession: () -> 
             fontWeight = FontWeight.Bold,
             letterSpacing = (-1.2).sp,
         )
-        Spacer(Modifier.weight(1f))
-        StopSessionButton(
-            enabled = connection != NativeConnectionState.DISCONNECTED &&
-                connection != NativeConnectionState.FAILED,
-            onClick = onStopSession,
-        )
+    }
+}
+
+@Composable
+private fun ThemeSwitch(
+    isDark: Boolean,
+    onThemeChange: (Boolean) -> Unit,
+) {
+    val density = LocalDensity.current
+    val interactionSource = remember { MutableInteractionSource() }
+    var isDragging by remember { mutableStateOf(false) }
+    var dragOffset by remember { mutableStateOf(if (isDark) 40.dp else 0.dp) }
+
+    val thumbOffset by animateDpAsState(
+        targetValue = if (isDark) 40.dp else 0.dp,
+        animationSpec = tween(
+            durationMillis = 750,
+            easing = CubicBezierEasing(0.2f, 0.8f, 0.2f, 1f),
+        ),
+        label = "themeSwitchThumb",
+    )
+    val trackColor by animateColorAsState(
+        targetValue = if (isDark) Color(0xFF101729) else Color(0xFFE9EDF5),
+        animationSpec = tween(750),
+        label = "themeSwitchTrack",
+    )
+    val trackBorder by animateColorAsState(
+        targetValue = if (isDark) Color(0x1FDCE1FF) else Color(0x14172033),
+        animationSpec = tween(750),
+        label = "themeSwitchTrackBorder",
+    )
+    val thumbColor by animateColorAsState(
+        targetValue = if (isDark) Color(0xFF29354D) else Color.White,
+        animationSpec = tween(750),
+        label = "themeSwitchThumb",
+    )
+    val thumbBorder by animateColorAsState(
+        targetValue = if (isDark) Color(0x14FFFFFF) else Color(0xF2FFFFFF),
+        animationSpec = tween(750),
+        label = "themeSwitchThumbBorder",
+    )
+    val thumbTextColor by animateColorAsState(
+        targetValue = if (isDark) Color(0xFFF5F7FF) else Color(0xFF182338),
+        animationSpec = tween(750),
+        label = "themeSwitchText",
+    )
+    val sunSideAlpha by animateFloatAsState(
+        targetValue = if (isDark) 1f else 0f,
+        animationSpec = tween(750),
+        label = "themeSwitchSideSun",
+    )
+    val moonSideAlpha by animateFloatAsState(
+        targetValue = if (isDark) 0f else 1f,
+        animationSpec = tween(750),
+        label = "themeSwitchSideMoon",
+    )
+
+    Box(
+        modifier = Modifier
+            .size(width = 112.dp, height = 42.dp)
+            .clip(CircleShape)
+            .background(trackColor)
+            .border(1.dp, trackBorder, CircleShape)
+            .pointerInput(isDark) {
+                val maxOffset = with(density) { 40.dp.toPx() }
+                val thumbWidth = with(density) { 64.dp.toPx() }
+                val trackInset = with(density) { 4.dp.toPx() }
+                detectDragGestures(
+                    onDragStart = { offset ->
+                        val startOffset = if (isDark) maxOffset else 0f
+                        isDragging = offset.x >= trackInset + startOffset &&
+                            offset.x <= trackInset + startOffset + thumbWidth
+                        dragOffset = if (isDark) 40.dp else 0.dp
+                    },
+                    onDrag = { change, dragAmount ->
+                        if (isDragging) {
+                            change.consume()
+                            dragOffset = (dragOffset + with(density) { dragAmount.x.toDp() })
+                                .coerceIn(0.dp, 40.dp)
+                        }
+                    },
+                    onDragEnd = {
+                        if (isDragging) {
+                            val nextTheme = dragOffset >= 20.dp
+                            isDragging = false
+                            onThemeChange(nextTheme)
+                        }
+                    },
+                    onDragCancel = {
+                        isDragging = false
+                    },
+                )
+            }
+            .toggleable(
+                value = isDark,
+                onValueChange = onThemeChange,
+                role = Role.Switch,
+                interactionSource = interactionSource,
+                indication = null,
+            )
+            .semantics { contentDescription = "Theme" },
+        contentAlignment = Alignment.CenterStart,
+    ) {
+        Box(Modifier.fillMaxSize().padding(4.dp)) {
+            Icon(
+                imageVector = Icons.Outlined.WbSunny,
+                contentDescription = null,
+                tint = Color(0xFFC98720),
+                modifier = Modifier
+                    .align(Alignment.CenterStart)
+                    .padding(start = 12.dp)
+                    .size(15.dp)
+                    .graphicsLayer {
+                        alpha = sunSideAlpha
+                        rotationZ = -110f * (1f - sunSideAlpha)
+                        scaleX = 0.65f + 0.35f * sunSideAlpha
+                        scaleY = 0.65f + 0.35f * sunSideAlpha
+                    },
+            )
+            Icon(
+                imageVector = Icons.Outlined.NightsStay,
+                contentDescription = null,
+                tint = Color(0xFF65738A),
+                modifier = Modifier
+                    .align(Alignment.CenterEnd)
+                    .padding(end = 12.dp)
+                    .size(15.dp)
+                    .graphicsLayer {
+                        alpha = moonSideAlpha
+                        rotationZ = -110f * (1f - moonSideAlpha)
+                        scaleX = 0.65f + 0.35f * moonSideAlpha
+                        scaleY = 0.65f + 0.35f * moonSideAlpha
+                    },
+            )
+            Box(
+                modifier = Modifier
+                    .offset(x = if (isDragging) dragOffset else thumbOffset)
+                    .size(width = 64.dp, height = 34.dp)
+                    .shadow(3.dp, CircleShape)
+                    .clip(CircleShape)
+                    .background(thumbColor)
+                    .border(1.dp, thumbBorder, CircleShape)
+                    .padding(horizontal = 9.dp),
+                contentAlignment = Alignment.CenterStart,
+            ) {
+                AnimatedContent(
+                    targetState = isDark,
+                    transitionSpec = {
+                        fadeIn(tween(750)) togetherWith fadeOut(tween(750))
+                    },
+                    label = "themeSwitchContents",
+                ) { dark ->
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    ) {
+                        Icon(
+                            imageVector = if (dark) Icons.Outlined.NightsStay else Icons.Outlined.WbSunny,
+                            contentDescription = null,
+                            tint = if (dark) Color(0xFF9BA9C0) else Color(0xFFC98720),
+                            modifier = Modifier.size(15.dp),
+                        )
+                        Text(
+                            text = if (dark) "Dark" else "Light",
+                            color = thumbTextColor,
+                            fontSize = 11.sp,
+                            lineHeight = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                        )
+                    }
+                }
+            }
+        }
     }
 }
 
 @Composable
 private fun ConnectionIndicator(connection: NativeConnectionState) {
     val (color, description) = when (connection) {
-        NativeConnectionState.IN_ROOM -> Color(0xFF67E7C7) to "In room"
-        NativeConnectionState.READY -> Color(0xFF8BE6A7) to "Online"
+        NativeConnectionState.IN_ROOM -> Online to "In room"
+        NativeConnectionState.READY -> Online to "Online"
         NativeConnectionState.CONNECTING,
-        NativeConnectionState.NEGOTIATING -> Color(0xFFFFC36F) to "Connecting"
+        NativeConnectionState.NEGOTIATING -> Connecting to "Connecting"
         NativeConnectionState.DISCONNECTED,
-        NativeConnectionState.FAILED -> Color(0xFF657080) to "Disconnected"
+        NativeConnectionState.FAILED -> Offline to "Disconnected"
     }
     Box(
         modifier = Modifier
@@ -573,15 +996,15 @@ private fun StopSessionButton(enabled: Boolean, onClick: () -> Unit) {
         modifier = Modifier
             .heightIn(min = 40.dp)
             .clip(RoundedCornerShape(10.dp))
-            .background(if (enabled) Color(0xFF251B21) else Color.White.copy(alpha = 0.025f))
-            .border(1.dp, if (enabled) Color(0xFF563642) else Line, RoundedCornerShape(10.dp))
+            .background(if (enabled) DangerSurface else SoftSurface)
+            .border(1.dp, if (enabled) DangerLine else Line, RoundedCornerShape(10.dp))
             .clickable(enabled = enabled, onClick = onClick)
             .padding(horizontal = 10.dp, vertical = 7.dp),
         contentAlignment = Alignment.Center,
     ) {
         Text(
             "Stop session",
-            color = if (enabled) Color(0xFFE5A0AC) else Quiet,
+            color = if (enabled) DangerInk else Quiet,
             fontSize = 10.sp,
             fontWeight = FontWeight.SemiBold,
         )
@@ -603,7 +1026,7 @@ private fun EntryContent(
         NativeConnectionState.DISCONNECTED, NativeConnectionState.FAILED -> {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 if (state.connection == NativeConnectionState.FAILED && state.message.isNotBlank()) {
-                    Text(state.message, color = Color(0xFFFFB5B8), fontSize = 12.sp, lineHeight = 18.sp)
+                    Text(state.message, color = ErrorColor, fontSize = 12.sp, lineHeight = 18.sp)
                 }
                 BrandButton(
                     text = if (state.connection == NativeConnectionState.FAILED) "Try again" else "Connect",
@@ -1009,7 +1432,7 @@ private fun RoomContent(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(12.dp))
-                            .background(if (selected) Color(0xFF1A2940) else Color.White.copy(alpha = .025f))
+                            .background(if (selected) SelectedSurface else SoftSurface)
                             .clickable(enabled = isHost && !selected) {
                                 onSelectTrack(item.track.id)
                             }
@@ -1035,12 +1458,12 @@ private fun RoomContent(
                                     item.localReady -> "Ready on this device"
                                     else -> item.status
                                 },
-                                color = if (selected) Color(0xFF91EAF6) else Quiet,
+                                color = if (selected) AccentText else Quiet,
                                 fontSize = 10.sp,
                             )
                         }
                         if (selected) {
-                            Text("ACTIVE", color = Color(0xFF91EAF6), fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                            Text("ACTIVE", color = AccentText, fontSize = 9.sp, fontWeight = FontWeight.Bold)
                         } else if (isHost) {
                             Text("SELECT", color = Quiet, fontSize = 9.sp, fontWeight = FontWeight.Bold)
                         }
@@ -1182,7 +1605,7 @@ private fun LocalTimingControls(
             }
             Text(
                 text = "${if (offsetMs > 0) "+" else ""}$offsetMs ms",
-                color = Color(0xFF91EAF6),
+                color = AccentText,
                 fontFamily = GeistMono,
                 fontSize = 13.sp,
                 fontWeight = FontWeight.SemiBold,
@@ -1286,7 +1709,7 @@ private fun SoftButton(
     Box(
         modifier = modifier
             .clip(RoundedCornerShape(14.dp))
-            .background(Color.White.copy(alpha = .025f))
+            .background(SoftSurface)
             .border(1.dp, Line, RoundedCornerShape(14.dp))
             .clickable(enabled = enabled, onClick = onClick)
             .semantics {
@@ -1315,8 +1738,8 @@ private fun DangerSoftButton(
     Box(
         modifier = modifier
             .clip(RoundedCornerShape(14.dp))
-            .background(if (enabled) Color(0xFF251C22) else Color.White.copy(alpha = 0.025f))
-            .border(1.dp, if (enabled) Color(0xFF523742) else Line, RoundedCornerShape(14.dp))
+            .background(if (enabled) DangerSurface else SoftSurface)
+            .border(1.dp, if (enabled) DangerLine else Line, RoundedCornerShape(14.dp))
             .clickable(enabled = enabled, onClick = onClick)
             .heightIn(min = 44.dp)
             .padding(horizontal = 15.dp, vertical = 11.dp),
@@ -1324,7 +1747,7 @@ private fun DangerSoftButton(
     ) {
         Text(
             text,
-            color = if (enabled) Color(0xFFE59AA7) else Quiet,
+            color = if (enabled) DangerInk else Quiet,
             fontSize = 12.sp,
             fontWeight = FontWeight.SemiBold,
         )
@@ -1338,8 +1761,8 @@ private fun appFieldColors() = OutlinedTextFieldDefaults.colors(
     cursorColor = Cyan,
     focusedBorderColor = Cyan.copy(alpha = .7f),
     unfocusedBorderColor = Line,
-    focusedContainerColor = Color.White.copy(alpha = .025f),
-    unfocusedContainerColor = Color.White.copy(alpha = .025f),
+    focusedContainerColor = SoftSurface,
+    unfocusedContainerColor = SoftSurface,
 )
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -1440,7 +1863,7 @@ private fun RoomChatSheet(
 @Composable
 private fun ChatMessageRow(item: NativeChatMessage, mine: Boolean) {
     val alignment = if (mine) Alignment.End else Alignment.Start
-    val bubbleColor = if (mine) Color(0xFF202A47) else PanelRaised
+    val bubbleColor = if (mine) ChatBubble else PanelRaised
     val shape = if (mine) RoundedCornerShape(15.dp, 5.dp, 15.dp, 15.dp) else RoundedCornerShape(5.dp, 15.dp, 15.dp, 15.dp)
 
     Column(
@@ -1449,7 +1872,7 @@ private fun ChatMessageRow(item: NativeChatMessage, mine: Boolean) {
         verticalArrangement = Arrangement.spacedBy(3.dp),
     ) {
         if (!mine) {
-            Text(item.username, color = Color(0xFF91EAF6), fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
+            Text(item.username, color = AccentText, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
         }
         Column(
             modifier = Modifier
