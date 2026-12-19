@@ -2,7 +2,7 @@
 
 ## Canonical website
 
-The production hostname is `https://syncmp3.vercel.app`, as recorded in [Current Product Direction](00_Project_Direction.md). Do not use the old `syncinit-beta.vercel.app` preview hostname in canonical, sitemap, Open Graph or structured-data URLs.
+The production hostname is `https://syncinit-beta.vercel.app`, as recorded in [Current Product Direction](00_Project_Direction.md). Do not use the old `syncinit-beta.vercel.app` preview hostname in canonical, sitemap, Open Graph or structured-data URLs.
 
 ## Indexing policy
 
@@ -25,9 +25,9 @@ Describe the implemented architecture accurately: the Host uploads the audio sou
 
 ## After deployment
 
-1. Confirm `https://syncmp3.vercel.app/`, `/robots.txt`, `/sitemap.xml`, `/lite`, `/downloads` and an unknown path return the intended status and metadata.
+1. Confirm `https://syncinit-beta.vercel.app/`, `/robots.txt`, `/sitemap.xml`, `/lite`, `/downloads` and an unknown path return the intended status and metadata.
 2. Add the production hostname as a Domain property in Google Search Console and verify ownership.
-3. Submit `https://syncmp3.vercel.app/sitemap.xml`.
+3. Submit `https://syncinit-beta.vercel.app/sitemap.xml`.
 4. Use URL Inspection on the homepage and request indexing after the deployment is live.
 5. Check Bing Webmaster Tools as a secondary index.
 6. Run Lighthouse or PageSpeed Insights and review Core Web Vitals, image weight, font loading and mobile usability.
