@@ -2,8 +2,12 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "rewrites": [
     {
-      "source": "/(.*)",
-      "destination": "/"
+      "source": "/lite",
+      "destination": "/lite.html"
+    },
+    {
+      "source": "/downloads",
+      "destination": "/downloads.html"
     }
   ],
   "redirects": [
@@ -11,6 +15,26 @@
       "source": "/browser",
       "destination": "/lite",
       "permanent": true
+    }
+  ],
+  "headers": [
+    {
+      "source": "/lite",
+      "headers": [
+        {
+          "key": "X-Robots-Tag",
+          "value": "noindex, follow"
+        }
+      ]
+    },
+    {
+      "source": "/downloads",
+      "headers": [
+        {
+          "key": "X-Robots-Tag",
+          "value": "noindex, follow"
+        }
+      ]
     }
   ]
 }

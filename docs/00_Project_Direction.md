@@ -1,6 +1,6 @@
 # Current Product Direction
 
-**Last updated:** 2 December 2026
+**Last updated:** 19 December 2026
 
 This is the canonical workstream decision for Sync In It.
 

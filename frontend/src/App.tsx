@@ -11,7 +11,85 @@ const DIRECTION_DOC = REPO + '/blob/main/docs/00_Project_Direction.md';
 type Page = 'home' | 'lite' | 'legacy' | 'not-found';
 type NavigablePage = Exclude<Page, 'not-found'>;
 
+const SITE_URL = 'https://syncmp3.vercel.app';
+const SOCIAL_IMAGE = `${SITE_URL}/images/og-preview.jpg`;
+
+const PAGE_METADATA: Record<Page, {
+  title: string;
+  description: string;
+  robots: string;
+  canonicalPath: string | null;
+}> = {
+  home: {
+    title: 'Listen to Music Together Across Devices | Sync In It',
+    description: 'Create a shared listening room with Sync In It. Upload one audio track, invite friends, and play it locally across multiple devices with synchronized browser controls.',
+    robots: 'index, follow, max-image-preview:large',
+    canonicalPath: '/',
+  },
+  lite: {
+    title: 'Sync In It Lite — Shared Listening Rooms in Your Browser',
+    description: 'Open Sync In It Lite to create or join a shared listening room and control local playback across connected devices.',
+    robots: 'noindex, follow',
+    canonicalPath: '/lite',
+  },
+  legacy: {
+    title: 'Legacy Android Downloads | Sync In It',
+    description: 'Information about legacy Sync In It Android builds and the current product direction.',
+    robots: 'noindex, follow',
+    canonicalPath: '/downloads',
+  },
+  'not-found': {
+    title: 'Page Not Found | Sync In It',
+    description: 'The requested Sync In It page could not be found.',
+    robots: 'noindex, follow',
+    canonicalPath: null,
+  },
+};
+
+function setMeta(attribute: 'name' | 'property', key: string, content: string): void {
+  let element = document.head.querySelector<HTMLMetaElement>(`meta[${attribute}="${key}"]`);
+  if (!element) {
+    element = document.createElement('meta');
+    element.setAttribute(attribute, key);
+    document.head.appendChild(element);
+  }
+  element.content = content;
+}
+
+function applyPageMetadata(page: Page): void {
+  const metadata = PAGE_METADATA[page];
+  document.title = metadata.title;
+  setMeta('name', 'description', metadata.description);
+  setMeta('name', 'robots', metadata.robots);
+
+  setMeta('property', 'og:site_name', 'Sync In It');
+  setMeta('property', 'og:type', 'website');
+  setMeta('property', 'og:title', metadata.title);
+  setMeta('property', 'og:description', metadata.description);
+  setMeta('property', 'og:url', `${SITE_URL}${metadata.canonicalPath ?? window.location.pathname}`);
+  setMeta('property', 'og:image', SOCIAL_IMAGE);
+  setMeta('property', 'og:image:alt', 'Sync In It — listen to music together across devices');
+
+  setMeta('name', 'twitter:card', 'summary_large_image');
+  setMeta('name', 'twitter:title', metadata.title);
+  setMeta('name', 'twitter:description', metadata.description);
+  setMeta('name', 'twitter:image', SOCIAL_IMAGE);
+
+  let canonical = document.head.querySelector<HTMLLinkElement>('link[rel="canonical"]');
+  if (metadata.canonicalPath) {
+    if (!canonical) {
+      canonical = document.createElement('link');
+      canonical.rel = 'canonical';
+      document.head.appendChild(canonical);
+    }
+    canonical.href = `${SITE_URL}${metadata.canonicalPath}`;
+  } else {
+    canonical?.remove();
+  }
+}
+
 function resolvePage(): Page {
+  if (typeof window === 'undefined') return 'home';
   const path = window.location.pathname.replace(/\/$/, '') || '/';
   if (path === '/') return 'home';
   if (path === '/browser') {
@@ -113,7 +191,7 @@ function Hero({ navigate }: { navigate: (page: NavigablePage) => void }) {
         <span>sync<span>in</span>it</span>
       </div>
       <div className="hero-copy">
-        <h1 id="hero-title">Listen together.<br /><span className="hero-gradient">On every device.</span></h1>
+        <h1 id="hero-title">Listen to music together.<br /><span className="hero-gradient">On every device.</span></h1>
         <p className="hero-lede">Start a room, upload a track and invite others to listen. Each device downloads and plays the track locally, with controls for the Host and Speakers.</p>
         <div className="hero-actions">
           <a className="button button-primary" href={ANDROID_DOWNLOAD}>Download <span aria-hidden="true">↓</span></a>
@@ -179,10 +257,10 @@ function Workstreams({ navigate }: { navigate: (page: NavigablePage) => void }) 
 }
 
 const questions = [
-  { question: 'What is Lite?', answer: 'Lite is the browser app for listening to a track together across multiple devices.' },
-  { question: 'Will playback start at exactly the same time on every device?', answer: 'Not necessarily. Clock-based scheduling aligns target playback times, but browsers, operating systems, DACs and speakers have different output paths. Timing differences must be measured on physical devices.' },
-  { question: 'Is there a native mobile app?', answer: 'Yes. Sync In It for Android v0.3 is available as a direct APK download for Android 8.0 and newer. The iOS app is in development.' },
-  { question: 'Is the old LiveKit Android app still supported?', answer: 'No. The Python/FastAPI + LiveKit system has been retired from the active product and Render deployment. Previously published APKs are historical and unsupported.' },
+  { question: 'How do I play the same audio on multiple devices?', answer: 'Open Sync In It Lite, create a room, upload an audio track from the Host device, and invite others to join. Each connected browser downloads and decodes the shared audio locally.' },
+  { question: 'How does Sync In It synchronize playback?', answer: 'Room clients exchange clock probes and schedule local playback against a shared server time. Browser and device audio-output paths can still vary, so we do not claim sample-accurate acoustic synchronization without physical-device measurements.' },
+  { question: 'Does the Host stream audio to every listener?', answer: 'No. The Host uploads the selected audio once. Each connected device downloads, decodes and plays the same source locally. WebSocket signaling coordinates room state and playback commands; it is not a live audio stream.' },
+  { question: 'Can I use Sync In It on Android?', answer: 'Yes. A native Android APK is available for Android 8.0 and newer. Lite runs in a modern web browser, and the native iOS app is in development.' },
 ];
 
 function FAQ() {
@@ -263,13 +341,7 @@ export default function App() {
   const [page, navigate] = usePage();
 
   useEffect(() => {
-    const titles: Record<Page, string> = {
-      home: 'Sync In It Lite',
-      lite: 'Lite — Sync In It',
-      legacy: 'Legacy Android builds — Sync In It',
-      'not-found': 'Page not found — Sync In It',
-    };
-    document.title = titles[page];
+    applyPageMetadata(page);
   }, [page]);
 
   useEffect(() => {

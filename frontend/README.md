@@ -32,6 +32,14 @@ cd ../frontend
 npm run build
 ```
 
+## Static generation
+
+`npm run build` first type-checks and builds the Vite client, then runs `scripts/prerender.mjs`:
+
+- `/` is rendered to static HTML from the React homepage and hydrated in the browser.
+- `/lite` and `/downloads` are emitted as separate client-rendered HTML shells so the homepage markup is not served for those routes.
+- The Vercel rewrites map those two routes to `lite.html` and `downloads.html`.
+
 ## Deployment
 
 The `frontend/` directory is deployed to Vercel:
