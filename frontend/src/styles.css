@@ -1073,31 +1073,46 @@ a:hover .arrow-symbol, button:hover .arrow-symbol { transform: translateX(3px); 
 /* Explicit theme-switch animation remains enabled under reduced-motion preferences. */
 
 
-/* Keep the mobile navigation surfaces clipped to their rounded corners. */
+/* Keep mobile navigation edges aligned with their rounded surfaces. */
 @media (max-width: 1080px) {
   .nav-links.action-island .nav-menu {
     border-radius: 18px;
     background-clip: padding-box;
+    overflow: hidden;
     clip-path: inset(0 round 18px);
   }
 
   .nav-links.action-island .nav-toggle {
-    border-radius: 16px;
+    --nav-toggle-radius: 16px;
+    border-radius: var(--nav-toggle-radius);
     background-clip: padding-box;
     overflow: hidden;
-    clip-path: inset(0 round 16px);
+    clip-path: inset(0 round var(--nav-toggle-radius));
+    isolation: isolate;
   }
 }
 
-:root[data-theme="light"] .nav-links.action-island .nav-menu {
-  border-radius: 18px;
-  background-clip: padding-box;
-  clip-path: inset(0 round 18px);
+/* The mobile wrapper must stay transparent in Light mode; only the button
+   itself should paint a surface, otherwise the wrapper creates square edges. */
+@media (max-width: 1080px) {
+  :root[data-theme="light"] .nav-links.action-island {
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    box-shadow: none;
+    backdrop-filter: none;
+  }
+
+  :root[data-theme="light"] .nav-links.action-island .nav-toggle {
+    border-radius: var(--nav-toggle-radius);
+    background-clip: padding-box;
+    overflow: hidden;
+    clip-path: inset(0 round var(--nav-toggle-radius));
+  }
 }
 
-:root[data-theme="light"] .nav-links.action-island .nav-toggle {
-  border-radius: 16px;
-  background-clip: padding-box;
-  overflow: hidden;
-  clip-path: inset(0 round 16px);
+@media (max-width: 560px) {
+  .nav-links.action-island .nav-toggle {
+    --nav-toggle-radius: 14px;
+  }
 }
