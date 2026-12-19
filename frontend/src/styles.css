@@ -1116,3 +1116,29 @@ a:hover .arrow-symbol, button:hover .arrow-symbol { transform: translateX(3px); 
     --nav-toggle-radius: 14px;
   }
 }
+
+
+/* Apply corner clipping directly to the mobile hamburger button. */
+@media (max-width: 1080px) {
+  .nav-links.action-island > button.nav-toggle,
+  :root[data-theme="light"] .nav-links.action-island > button.nav-toggle {
+    --nav-toggle-radius: 16px;
+    -webkit-appearance: none;
+    appearance: none;
+    border-radius: var(--nav-toggle-radius);
+    overflow: hidden;
+    background-clip: padding-box;
+    clip-path: inset(0 round var(--nav-toggle-radius));
+    -webkit-mask-image: -webkit-radial-gradient(white, black);
+    isolation: isolate;
+  }
+}
+
+@media (max-width: 560px) {
+  .nav-links.action-island > button.nav-toggle,
+  :root[data-theme="light"] .nav-links.action-island > button.nav-toggle {
+    --nav-toggle-radius: 14px;
+    border-radius: 14px;
+    clip-path: inset(0 round 14px);
+  }
+}
