@@ -23,6 +23,12 @@ Use these topics naturally in visible page copy:
 
 Describe the implemented architecture accurately: the Host uploads the audio source, each connected browser downloads and decodes it locally, and room signaling coordinates playback. Do not claim sample-accurate acoustic synchronization without physical-device measurements. Do not imply that Spotify, Apple Music or other streaming-service integrations are supported unless they are actually implemented and enabled.
 
+## Current rendering limitation
+
+The frontend is a client-rendered Vite + React application. The initial HTML response contains an empty `#root`, and the homepage copy is rendered after JavaScript runs. Google can render JavaScript, but this is less robust for crawlers that do not execute it and for social preview bots. This PR improves the initial metadata and structured data; it does not pre-render the homepage body.
+
+The next technical SEO improvement should pre-render the public homepage at build time (SSG) or serve it through SSR, while keeping the interactive `/lite` room app client-rendered. Verify the delivered HTML source contains the H1, main product explanation and internal links before treating this as resolved.
+
 ## After deployment
 
 1. Confirm `https://syncinit-beta.vercel.app/`, `/robots.txt`, `/sitemap.xml`, `/lite`, `/downloads` and an unknown path return the intended status and metadata.
