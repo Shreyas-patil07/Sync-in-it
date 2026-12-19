@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { lazy, Suspense, useEffect, useState } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { Moon, Sun } from 'lucide-react';
 
 const BrowserRoom = lazy(() => import('./browser/BeatSyncRoom'));
@@ -141,11 +141,11 @@ function readInitialTheme(): Theme {
   return document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light';
 }
 
-function Header({ page, navigate, theme, onThemeChange }: {
+function Header({ page, navigate, theme, onThemeToggle }: {
   page: Page;
   navigate: (page: NavigablePage) => void;
   theme: Theme;
-  onThemeChange: (theme: Theme) => void;
+  onThemeToggle: () => void;
 }) {
   const [menuOpen, setMenuOpen] = useState(false);
 
@@ -175,26 +175,30 @@ function Header({ page, navigate, theme, onThemeChange }: {
   return <>
     <a className="skip-link" href="#main-content">Skip to content</a>
     <header className="site-header"><div className="brand-island"><Brand compact /></div></header>
-    <div className="theme-switch theme-switch-floating" role="group" aria-label="Color theme">
-      <button
-        className={`theme-option${theme === 'light' ? ' is-active' : ''}`}
-        type="button"
-        aria-pressed={theme === 'light'}
-        onClick={() => onThemeChange('light')}
-      >
-        <Sun size={14} strokeWidth={2} aria-hidden="true" />
-        <span>Light</span>
-      </button>
-      <button
-        className={`theme-option${theme === 'dark' ? ' is-active' : ''}`}
-        type="button"
-        aria-pressed={theme === 'dark'}
-        onClick={() => onThemeChange('dark')}
-      >
-        <Moon size={14} strokeWidth={2} aria-hidden="true" />
-        <span>Dark</span>
-      </button>
-    </div>
+    <button
+      className="theme-switch theme-switch-floating"
+      type="button"
+      role="switch"
+      aria-checked={theme === 'dark'}
+      aria-label={theme === 'light' ? 'Switch to dark mode' : 'Switch to light mode'}
+      title={theme === 'light' ? 'Switch to dark mode' : 'Switch to light mode'}
+      onClick={onThemeToggle}
+    >
+      <span className="theme-switch-track" aria-hidden="true">
+        <span className="theme-switch-thumb">
+          <span className="theme-switch-icon theme-switch-sun">
+            <Sun size={15} strokeWidth={2} />
+          </span>
+          <span className="theme-switch-icon theme-switch-moon">
+            <Moon size={15} strokeWidth={2} />
+          </span>
+          <span className="theme-switch-label-stack">
+            <span className="theme-switch-label theme-switch-label-light">Light</span>
+            <span className="theme-switch-label theme-switch-label-dark">Dark</span>
+          </span>
+        </span>
+      </span>
+    </button>
     <nav id="primary-navigation" className={`nav-links action-island${menuOpen ? ' is-open' : ''}`} aria-label="Primary navigation">
       <button
         className="nav-toggle"
@@ -374,6 +378,35 @@ function NotFound({ navigate }: { navigate: (page: NavigablePage) => void }) {
 export default function App() {
   const [page, navigate] = usePage();
   const [theme, setTheme] = useState<Theme>(readInitialTheme);
+  const themeAnimationTimeout = useRef<number | null>(null);
+
+  const toggleTheme = () => {
+    const nextTheme = theme === 'light' ? 'dark' : 'light';
+    const root = document.documentElement;
+    const prefersReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+    if (themeAnimationTimeout.current !== null) {
+      window.clearTimeout(themeAnimationTimeout.current);
+      themeAnimationTimeout.current = null;
+    }
+
+    if (!prefersReducedMotion) {
+      root.classList.add('theme-animating');
+      themeAnimationTimeout.current = window.setTimeout(() => {
+        root.classList.remove('theme-animating');
+        themeAnimationTimeout.current = null;
+      }, 1000);
+    } else {
+      root.classList.remove('theme-animating');
+    }
+
+    setTheme(nextTheme);
+  };
+
+  useEffect(() => () => {
+    if (themeAnimationTimeout.current !== null) window.clearTimeout(themeAnimationTimeout.current);
+    document.documentElement.classList.remove('theme-animating');
+  }, []);
 
   useEffect(() => {
     const root = document.documentElement;
@@ -423,7 +456,7 @@ export default function App() {
   }, [page]);
 
   return <div className="app-shell">
-    <Header page={page} navigate={navigate} theme={theme} onThemeChange={setTheme} />
+    <Header page={page} navigate={navigate} theme={theme} onThemeToggle={toggleTheme} />
     {page === 'home' && <Home navigate={navigate} />}
     {page === 'lite' && (
       <Suspense fallback={<main id="main-content" className="browser-room-page"><div className="shell" role="status">Loading Sync In It Lite…</div></main>}>
