@@ -2,6 +2,8 @@
 package com.syncinit.mobile.ui
 
 import android.app.Application
+import androidx.annotation.OptIn
+import androidx.media3.common.util.UnstableApi
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
@@ -53,6 +55,7 @@ data class SyncInItUiState(
     val loopPlaylistEnabled: Boolean = false,
 )
 
+@OptIn(markerClass = [UnstableApi::class])
 class SyncInItViewModel(application: Application) : AndroidViewModel(application) {
     private val app = application
     private val _uiState = MutableStateFlow(SyncInItUiState())

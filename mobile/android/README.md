@@ -7,7 +7,7 @@
 **Signaling:** OkHttp WebSocket, Native Protocol v1  
 **Playback:** AndroidX Media3 ExoPlayer in a foreground service
 
-The Android app shares the official Sync In It website logo, Geist typography and dark navy/gradient brand palette. User screens focus on room setup, shared audio, playback and chat. Protocol IDs, clock measurements and transport diagnostics are internal.
+The Android app shares the official Sync In It website logo, Geist typography and brand palette. It supports persistent Light and Dark appearance modes with an animated, draggable theme switch in the header. User screens focus on room setup, shared audio, playback and chat. Protocol IDs, clock measurements and transport diagnostics are internal.
 
 ## User features
 
@@ -40,7 +40,7 @@ The Android app shares the official Sync In It website logo, Geist typography an
 
 Use Gradle 8.13 with JDK 17:
 
-    gradle testDebugUnitTest assembleDebug
+    gradle lintRelease testDebugUnitTest assembleDebug
 
 The APK is produced at app/build/outputs/apk/debug/app-debug.apk.
 

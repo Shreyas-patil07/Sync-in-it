@@ -2,6 +2,7 @@
 package com.syncinit.mobile.service
 
 import android.app.Notification
+import androidx.annotation.OptIn
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -57,7 +58,7 @@ import kotlinx.coroutines.withTimeout
 import kotlin.math.max
 import kotlin.math.roundToLong
 
-@OptIn(UnstableApi::class)
+@OptIn(markerClass = [UnstableApi::class])
 class NativePlaybackService : Service() {
     inner class LocalBinder : Binder() {
         val service: NativePlaybackService get() = this@NativePlaybackService
