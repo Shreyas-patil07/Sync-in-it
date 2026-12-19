@@ -124,6 +124,13 @@ test('health endpoint identifies the shared-source media transport', async () =>
   assert.equal(payload.activeRooms, 0);
 });
 
+test('health endpoint responds to HEAD requests for uptime monitors', async () => {
+  const response = await fetch(baseUrl + '/healthz', { method: 'HEAD' });
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get('content-type'), 'application/json; charset=utf-8');
+  assert.equal(await response.text(), '');
+});
+
 test('native endpoint requires protocol v1 negotiation before room commands', async (t) => {
   const native = await connectNative();
   t.after(async () => close(native));

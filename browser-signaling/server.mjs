@@ -34,7 +34,7 @@ function corsHeaders(origin) {
   const permitted = allowedOrigin(origin);
   return {
     'access-control-allow-origin': permitted ? origin : 'null',
-    'access-control-allow-methods': 'GET,POST,OPTIONS',
+    'access-control-allow-methods': 'GET,HEAD,POST,OPTIONS',
     'access-control-allow-headers': 'content-type,authorization,x-file-name',
     'access-control-max-age': '600',
     vary: 'Origin',
@@ -317,7 +317,7 @@ async function handleHttp(request, response) {
     return;
   }
 
-  if (request.method === 'GET' && url.pathname === '/healthz') {
+  if ((request.method === 'GET' || request.method === 'HEAD') && url.pathname === '/healthz') {
     json(response, 200, {
       status: 'ok',
       service: 'sync-in-it-beatsync-room',
