@@ -1071,3 +1071,33 @@ a:hover .arrow-symbol, button:hover .arrow-symbol { transform: translateX(3px); 
   .theme-switch-thumb { width: 62px; }
 }
 /* Explicit theme-switch animation remains enabled under reduced-motion preferences. */
+
+
+/* Keep the mobile navigation surfaces clipped to their rounded corners. */
+@media (max-width: 1080px) {
+  .nav-links.action-island .nav-menu {
+    border-radius: 18px;
+    background-clip: padding-box;
+    clip-path: inset(0 round 18px);
+  }
+
+  .nav-links.action-island .nav-toggle {
+    border-radius: 16px;
+    background-clip: padding-box;
+    overflow: hidden;
+    clip-path: inset(0 round 16px);
+  }
+}
+
+:root[data-theme="light"] .nav-links.action-island .nav-menu {
+  border-radius: 18px;
+  background-clip: padding-box;
+  clip-path: inset(0 round 18px);
+}
+
+:root[data-theme="light"] .nav-links.action-island .nav-toggle {
+  border-radius: 16px;
+  background-clip: padding-box;
+  overflow: hidden;
+  clip-path: inset(0 round 16px);
+}
