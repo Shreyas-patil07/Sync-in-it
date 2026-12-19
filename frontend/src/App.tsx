@@ -485,10 +485,12 @@ export default function App() {
 
     if (!prefersReducedMotion) {
       root.classList.add('theme-animating');
+      // Flush the transition styles before changing the theme so the browser animates from the current palette.
+      void root.offsetWidth;
       themeAnimationTimeout.current = window.setTimeout(() => {
         root.classList.remove('theme-animating');
         themeAnimationTimeout.current = null;
-      }, 1000);
+      }, 2000);
     } else {
       root.classList.remove('theme-animating');
     }
