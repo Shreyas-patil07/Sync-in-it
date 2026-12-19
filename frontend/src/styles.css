@@ -951,6 +951,31 @@ a:hover .arrow-symbol, button:hover .arrow-symbol { transform: translateX(3px); 
 .theme-switch {
   touch-action: pan-y;
 }
+.theme-switch-side-icon {
+  position: absolute;
+  top: 50%;
+  display: grid;
+  place-items: center;
+  width: 15px;
+  height: 15px;
+  opacity: 0;
+  transform: translateY(-50%) rotate(-110deg) scale(.65);
+  transition: opacity 1000ms ease, transform 1000ms cubic-bezier(.2,.8,.2,1);
+  pointer-events: none;
+}
+.theme-switch-side-sun {
+  left: 12px;
+  color: #c98720;
+}
+.theme-switch-side-moon {
+  right: 12px;
+  color: #65738a;
+}
+:root[data-theme="light"] .theme-switch-side-moon,
+:root[data-theme="dark"] .theme-switch-side-sun {
+  opacity: 1;
+  transform: translateY(-50%) rotate(0deg) scale(1);
+}
 .theme-switch-thumb {
   cursor: grab;
 }
@@ -988,5 +1013,6 @@ a:hover .arrow-symbol, button:hover .arrow-symbol { transform: translateX(3px); 
 @media (prefers-reduced-motion: reduce) {
   .theme-switch-thumb,
   .theme-switch-icon,
-  .theme-switch-label { transition: none; }
+  .theme-switch-label,
+  .theme-switch-side-icon { transition: none; }
 }
