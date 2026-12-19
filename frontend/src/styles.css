@@ -698,7 +698,6 @@ a:hover .arrow-symbol, button:hover .arrow-symbol { transform: translateX(3px); 
 
 /* Theme-aware light appearance */
 :root[data-theme="light"] {
-  color-scheme: light;
   color: #172033;
   background: #f5f7fb;
   --page: #f5f7fb;
@@ -995,7 +994,7 @@ a:hover .arrow-symbol, button:hover .arrow-symbol { transform: translateX(3px); 
 :root.theme-animating *,
 :root.theme-animating *::before,
 :root.theme-animating *::after {
-  transition-property: color, background-color, background-image, border-color, box-shadow, text-shadow, fill, stroke, opacity, transform !important;
+  transition-property: color, background, background-color, background-image, border-color, box-shadow, text-shadow, fill, stroke, opacity, transform !important;
   transition-duration: 2000ms !important;
   transition-timing-function: ease-in-out !important;
 }
@@ -1010,9 +1009,4 @@ a:hover .arrow-symbol, button:hover .arrow-symbol { transform: translateX(3px); 
   :root[data-theme="dark"] .theme-switch-thumb { transform: translateX(38px); }
   .theme-switch-thumb { width: 62px; }
 }
-@media (prefers-reduced-motion: reduce) {
-  .theme-switch-thumb,
-  .theme-switch-icon,
-  .theme-switch-label,
-  .theme-switch-side-icon { transition: none; }
-}
+/* Explicit theme-switch animation remains enabled under reduced-motion preferences. */

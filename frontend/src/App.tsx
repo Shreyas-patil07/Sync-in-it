@@ -476,29 +476,29 @@ export default function App() {
     if (nextTheme === theme) return;
 
     const root = document.documentElement;
-    const prefersReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
     if (themeAnimationTimeout.current !== null) {
       window.clearTimeout(themeAnimationTimeout.current);
       themeAnimationTimeout.current = null;
     }
 
-    if (!prefersReducedMotion) {
-      root.classList.add('theme-animating');
-      // Flush the transition styles before changing the theme so the browser animates from the current palette.
-      void root.offsetWidth;
-      themeAnimationTimeout.current = window.setTimeout(() => {
-        root.classList.remove('theme-animating');
-        themeAnimationTimeout.current = null;
-      }, 2000);
-    } else {
+    // This transition is explicitly requested by the user, so keep it enabled
+    // even when the operating system asks the rest of the app to reduce motion.
+    root.classList.add('theme-animating');
+    // Flush the transition styles before changing the theme so the browser captures the old palette.
+    void root.offsetWidth;
+
+    themeAnimationTimeout.current = window.setTimeout(() => {
       root.classList.remove('theme-animating');
-    }
+      root.style.colorScheme = nextTheme;
+
+      const themeColor = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
+      if (themeColor) themeColor.content = nextTheme === 'light' ? '#F5F7FB' : '#050610';
+
+      themeAnimationTimeout.current = null;
+    }, 2000);
 
     root.dataset.theme = nextTheme;
-    root.style.colorScheme = nextTheme;
-    const themeColor = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
-    if (themeColor) themeColor.content = nextTheme === 'light' ? '#F5F7FB' : '#050610';
     setTheme(nextTheme);
   };
 
@@ -510,10 +510,6 @@ export default function App() {
   useEffect(() => {
     const root = document.documentElement;
     root.dataset.theme = theme;
-    root.style.colorScheme = theme;
-
-    const themeColor = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
-    if (themeColor) themeColor.content = theme === 'light' ? '#F5F7FB' : '#050610';
 
     try {
       window.localStorage.setItem('sync-in-it-theme', theme);
