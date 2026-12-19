@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { Moon, Sun } from 'lucide-react';
+import type { CSSProperties, MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent } from 'react';
 
 const BrowserRoom = lazy(() => import('./browser/BeatSyncRoom'));
 
@@ -141,13 +142,93 @@ function readInitialTheme(): Theme {
   return document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light';
 }
 
-function Header({ page, navigate, theme, onThemeToggle }: {
+function Header({ page, navigate, theme, onThemeChange }: {
   page: Page;
   navigate: (page: NavigablePage) => void;
   theme: Theme;
-  onThemeToggle: () => void;
+  onThemeChange: (theme: Theme) => void;
 }) {
   const [menuOpen, setMenuOpen] = useState(false);
+  const [dragOffset, setDragOffset] = useState<number | null>(null);
+  const switchTrackRef = useRef<HTMLSpanElement>(null);
+  const switchThumbRef = useRef<HTMLSpanElement>(null);
+  const switchDragRef = useRef<{
+    pointerId: number;
+    startX: number;
+    startOffset: number;
+    maxOffset: number;
+    moved: boolean;
+  } | null>(null);
+  const suppressSwitchClickRef = useRef(false);
+
+  const handleSwitchPointerDown = (event: ReactPointerEvent<HTMLButtonElement>) => {
+    if (event.pointerType === 'mouse' && event.button !== 0) return;
+    const target = event.target;
+    if (!(target instanceof Element) || !target.closest('.theme-switch-thumb')) return;
+
+    const track = switchTrackRef.current;
+    const thumb = switchThumbRef.current;
+    if (!track || !thumb) return;
+
+    const maxOffset = Math.max(0, track.clientWidth - thumb.offsetWidth);
+    const startOffset = theme === 'dark' ? maxOffset : 0;
+    switchDragRef.current = {
+      pointerId: event.pointerId,
+      startX: event.clientX,
+      startOffset,
+      maxOffset,
+      moved: false,
+    };
+    suppressSwitchClickRef.current = false;
+    setDragOffset(startOffset);
+    event.currentTarget.setPointerCapture(event.pointerId);
+  };
+
+  const handleSwitchPointerMove = (event: ReactPointerEvent<HTMLButtonElement>) => {
+    const drag = switchDragRef.current;
+    if (!drag || drag.pointerId !== event.pointerId) return;
+
+    const delta = event.clientX - drag.startX;
+    if (Math.abs(delta) > 4) drag.moved = true;
+    setDragOffset(Math.min(drag.maxOffset, Math.max(0, drag.startOffset + delta)));
+  };
+
+  const handleSwitchPointerUp = (event: ReactPointerEvent<HTMLButtonElement>) => {
+    const drag = switchDragRef.current;
+    if (!drag || drag.pointerId !== event.pointerId) return;
+
+    const delta = event.clientX - drag.startX;
+    const finalOffset = Math.min(drag.maxOffset, Math.max(0, drag.startOffset + delta));
+    const didDrag = drag.moved || Math.abs(delta) > 4;
+    switchDragRef.current = null;
+    setDragOffset(null);
+
+    if (didDrag) {
+      suppressSwitchClickRef.current = true;
+      const nextTheme: Theme = finalOffset >= drag.maxOffset / 2 ? 'dark' : 'light';
+      onThemeChange(nextTheme);
+    }
+
+    if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+      event.currentTarget.releasePointerCapture(event.pointerId);
+    }
+  };
+
+  const handleSwitchPointerCancel = (event: ReactPointerEvent<HTMLButtonElement>) => {
+    if (switchDragRef.current?.pointerId !== event.pointerId) return;
+    switchDragRef.current = null;
+    setDragOffset(null);
+    suppressSwitchClickRef.current = false;
+  };
+
+  const handleSwitchClick = (event: ReactMouseEvent<HTMLButtonElement>) => {
+    if (suppressSwitchClickRef.current) {
+      suppressSwitchClickRef.current = false;
+      event.preventDefault();
+      return;
+    }
+    onThemeChange(theme === 'light' ? 'dark' : 'light');
+  };
 
   useEffect(() => {
     if (!menuOpen) return;
@@ -176,16 +257,21 @@ function Header({ page, navigate, theme, onThemeToggle }: {
     <a className="skip-link" href="#main-content">Skip to content</a>
     <header className="site-header"><div className="brand-island"><Brand compact /></div></header>
     <button
-      className="theme-switch theme-switch-floating"
+      className={`theme-switch theme-switch-floating${dragOffset !== null ? ' is-dragging' : ''}`}
       type="button"
       role="switch"
       aria-checked={theme === 'dark'}
       aria-label={theme === 'light' ? 'Switch to dark mode' : 'Switch to light mode'}
       title={theme === 'light' ? 'Switch to dark mode' : 'Switch to light mode'}
-      onClick={onThemeToggle}
+      style={dragOffset === null ? undefined : ({ '--theme-switch-offset': `${dragOffset}px` } as CSSProperties)}
+      onPointerDown={handleSwitchPointerDown}
+      onPointerMove={handleSwitchPointerMove}
+      onPointerUp={handleSwitchPointerUp}
+      onPointerCancel={handleSwitchPointerCancel}
+      onClick={handleSwitchClick}
     >
-      <span className="theme-switch-track" aria-hidden="true">
-        <span className="theme-switch-thumb">
+      <span className="theme-switch-track" ref={switchTrackRef} aria-hidden="true">
+        <span className="theme-switch-thumb" ref={switchThumbRef}>
           <span className="theme-switch-icon theme-switch-sun">
             <Sun size={15} strokeWidth={2} />
           </span>
@@ -380,8 +466,9 @@ export default function App() {
   const [theme, setTheme] = useState<Theme>(readInitialTheme);
   const themeAnimationTimeout = useRef<number | null>(null);
 
-  const toggleTheme = () => {
-    const nextTheme = theme === 'light' ? 'dark' : 'light';
+  const changeTheme = (nextTheme: Theme) => {
+    if (nextTheme === theme) return;
+
     const root = document.documentElement;
     const prefersReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
@@ -400,6 +487,10 @@ export default function App() {
       root.classList.remove('theme-animating');
     }
 
+    root.dataset.theme = nextTheme;
+    root.style.colorScheme = nextTheme;
+    const themeColor = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
+    if (themeColor) themeColor.content = nextTheme === 'light' ? '#F5F7FB' : '#050610';
     setTheme(nextTheme);
   };
 
@@ -456,7 +547,7 @@ export default function App() {
   }, [page]);
 
   return <div className="app-shell">
-    <Header page={page} navigate={navigate} theme={theme} onThemeToggle={toggleTheme} />
+    <Header page={page} navigate={navigate} theme={theme} onThemeChange={changeTheme} />
     {page === 'home' && <Home navigate={navigate} />}
     {page === 'lite' && (
       <Suspense fallback={<main id="main-content" className="browser-room-page"><div className="shell" role="status">Loading Sync In It Lite…</div></main>}>
