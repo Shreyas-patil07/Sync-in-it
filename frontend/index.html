@@ -4,8 +4,23 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="theme-color" content="#050610" />
-    <meta name="color-scheme" content="dark" />
+    <meta name="theme-color" content="#F5F7FB" />
+    <meta name="color-scheme" content="light dark" />
+    <script>
+      (() => {
+        let theme = 'light';
+        try {
+          theme = localStorage.getItem('sync-in-it-theme') === 'dark' ? 'dark' : 'light';
+        } catch {
+          // Keep the default light theme when storage is unavailable.
+        }
+        const root = document.documentElement;
+        root.dataset.theme = theme;
+        root.style.colorScheme = theme;
+        const themeColor = document.querySelector('meta[name="theme-color"]');
+        if (themeColor) themeColor.content = theme === 'light' ? '#F5F7FB' : '#050610';
+      })();
+    </script>
     <meta
       name="description"
       content="Listen to music together online in a shared listening room. Upload one audio track and play the same audio locally across multiple connected devices."
