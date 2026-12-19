@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
-import { useEffect, useState } from 'react';
-import BrowserRoom from './browser/BeatSyncRoom';
+import { lazy, Suspense, useEffect, useState } from 'react';
+
+const BrowserRoom = lazy(() => import('./browser/BeatSyncRoom'));
 
 const REPO = 'https://github.com/Shreyas-patil07/Sync-in-it';
 const ANDROID_DOWNLOAD = REPO + '/releases/download/native-android-v0.4/app-release.apk';
@@ -365,7 +366,11 @@ export default function App() {
   return <div className="app-shell">
     <Header page={page} navigate={navigate} />
     {page === 'home' && <Home navigate={navigate} />}
-    {page === 'lite' && <BrowserRoom />}
+    {page === 'lite' && (
+      <Suspense fallback={<main id="main-content" className="browser-room-page"><div className="shell" role="status">Loading Sync In It Lite…</div></main>}>
+        <BrowserRoom />
+      </Suspense>
+    )}
     {page === 'legacy' && <LegacyPage navigate={navigate} />}
     {page === 'not-found' && <NotFound navigate={navigate} />}
     <Footer />
