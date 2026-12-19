@@ -2,7 +2,7 @@
 
 ## Canonical website
 
-The canonical production hostname is `https://syncinit-beta.vercel.app`, the verified production domain attached to the active Sync In It Vercel project. Keep canonical, sitemap, Open Graph and structured-data URLs on this host. `syncmp3.vercel.app` is still attached to a separate Vercel project; once that host is no longer needed, configure it to permanently redirect to the canonical hostname.
+The canonical production hostname is `https://syncmp3.vercel.app`. Keep canonical, sitemap, Open Graph and structured-data URLs on this host. Do not use `syncinit-beta.vercel.app` as the canonical domain; it is a secondary/preview deployment.
 
 ## Indexing policy
 
@@ -23,17 +23,19 @@ Use these topics naturally in visible page copy:
 
 Describe the implemented architecture accurately: the Host uploads the audio source, each connected browser downloads and decodes it locally, and room signaling coordinates playback. Do not claim sample-accurate acoustic synchronization without physical-device measurements. Do not imply that Spotify, Apple Music or other streaming-service integrations are supported unless they are actually implemented and enabled.
 
+## SSG / prerendering
+
+The public homepage is prerendered at build time. `/lite` and `/downloads` use separate client-rendered HTML shells so the homepage markup is not served as their content. The homepage is hydrated on the client to preserve its React interactions.
+
 ## Current rendering limitation
 
-The frontend is a client-rendered Vite + React application. The initial HTML response contains an empty `#root`, and the homepage copy is rendered after JavaScript runs. Google can render JavaScript, but this is less robust for crawlers that do not execute it and for social preview bots. This PR improves the initial metadata and structured data; it does not pre-render the homepage body.
-
-The next technical SEO improvement should pre-render the public homepage at build time (SSG) or serve it through SSR, while keeping the interactive `/lite` room app client-rendered. Verify the delivered HTML source contains the H1, main product explanation and internal links before treating this as resolved.
+The project now outputs the homepage HTML at build time so the H1, product explanation, feature sections, FAQs and internal links are present in the initial response. The homepage is hydrated on the client. Verify the deployed document source, and keep `/lite` and `/downloads` excluded from indexing.
 
 ## After deployment
 
-1. Confirm `https://syncinit-beta.vercel.app/`, `/robots.txt`, `/sitemap.xml`, `/lite`, `/downloads` and an unknown path return the intended status and metadata.
+1. Confirm `https://syncmp3.vercel.app/`, `/robots.txt`, `/sitemap.xml`, `/lite`, `/downloads` and an unknown path return the intended status and metadata.
 2. Add the production hostname as a Domain property in Google Search Console and verify ownership.
-3. Submit `https://syncinit-beta.vercel.app/sitemap.xml`.
+3. Submit `https://syncmp3.vercel.app/sitemap.xml`.
 4. Use URL Inspection on the homepage and request indexing after the deployment is live.
 5. Check Bing Webmaster Tools as a secondary index.
 6. Run Lighthouse or PageSpeed Insights and review Core Web Vitals, image weight, font loading and mobile usability.
