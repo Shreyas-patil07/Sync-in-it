@@ -3,11 +3,11 @@
   "rewrites": [
     {
       "source": "/lite",
-      "destination": "/"
+      "destination": "/lite.html"
     },
     {
       "source": "/downloads",
-      "destination": "/"
+      "destination": "/downloads.html"
     }
   ],
   "redirects": [
