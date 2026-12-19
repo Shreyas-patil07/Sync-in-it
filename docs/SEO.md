@@ -25,11 +25,11 @@ Describe the implemented architecture accurately: the Host uploads the audio sou
 
 ## SSG / prerendering
 
-The public homepage is prerendered at build time. `/lite` and `/downloads` use separate client-rendered HTML shells so the homepage markup is not served as their content. The homepage is hydrated on the client to preserve its React interactions.
+The public homepage is prerendered at build time using Vite's SSR module loader and React's `renderToString`. `/lite` and `/downloads` use separate client-rendered HTML shells, rewritten to `lite.html` and `downloads.html`, so homepage markup is not served as their content. The homepage is hydrated on the client to preserve its React interactions.
 
 ## Current rendering limitation
 
-The project now outputs the homepage HTML at build time so the H1, product explanation, feature sections, FAQs and internal links are present in the initial response. The homepage is hydrated on the client. Verify the deployed document source, and keep `/lite` and `/downloads` excluded from indexing.
+The build script validates that the main H1 is present in the generated homepage HTML before completing. Verify the deployed document source, and keep `/lite` and `/downloads` excluded from indexing.
 
 ## After deployment
 
