@@ -496,7 +496,7 @@ export default function App() {
       if (themeColor) themeColor.content = nextTheme === 'light' ? '#F5F7FB' : '#050610';
 
       themeAnimationTimeout.current = null;
-    }, 2000);
+    }, 750);
 
     root.dataset.theme = nextTheme;
     setTheme(nextTheme);
