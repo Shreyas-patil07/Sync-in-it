@@ -1,5 +1,57 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 
+/* Register theme tokens as colors so CSS can interpolate their values. */
+@property --page {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #050610;
+}
+@property --surface {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #0e1220;
+}
+@property --surface-raised {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #141a2c;
+}
+@property --surface-soft {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #0a0d18;
+}
+@property --surface-blue {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #0d1427;
+}
+@property --ink {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #f4f5ff;
+}
+@property --muted {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #aab2ca;
+}
+@property --quiet {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #7e89a8;
+}
+@property --line {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: rgba(210, 220, 255, .13);
+}
+@property --line-soft {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: rgba(210, 220, 255, .075);
+}
+
 :root {
   font-family: Geist, sans-serif;
   color: #f4f5ff;
@@ -994,7 +1046,7 @@ a:hover .arrow-symbol, button:hover .arrow-symbol { transform: translateX(3px); 
 :root.theme-animating *,
 :root.theme-animating *::before,
 :root.theme-animating *::after {
-  transition-property: color, background, background-color, background-image, border-color, box-shadow, text-shadow, fill, stroke, opacity, transform !important;
+  transition-property: --page, --surface, --surface-raised, --surface-soft, --surface-blue, --ink, --muted, --quiet, --line, --line-soft, color, background, background-color, background-image, border-color, box-shadow, text-shadow, fill, stroke, opacity, transform !important;
   transition-duration: 2000ms !important;
   transition-timing-function: ease-in-out !important;
 }
