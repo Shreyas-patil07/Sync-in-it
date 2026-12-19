@@ -57,7 +57,7 @@ import kotlinx.coroutines.withTimeout
 import kotlin.math.max
 import kotlin.math.roundToLong
 
-@OptIn(UnstableApi::class)
+@UnstableApi
 class NativePlaybackService : Service() {
     inner class LocalBinder : Binder() {
         val service: NativePlaybackService get() = this@NativePlaybackService
