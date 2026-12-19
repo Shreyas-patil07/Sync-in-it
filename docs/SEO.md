@@ -2,7 +2,7 @@
 
 ## Canonical website
 
-The production hostname is `https://syncinit-beta.vercel.app`, as recorded in [Current Product Direction](00_Project_Direction.md). Do not use the old `syncinit-beta.vercel.app` preview hostname in canonical, sitemap, Open Graph or structured-data URLs.
+The canonical production hostname is `https://syncinit-beta.vercel.app`, the verified production domain attached to the active Sync In It Vercel project. Keep canonical, sitemap, Open Graph and structured-data URLs on this host. `syncmp3.vercel.app` is still attached to a separate Vercel project; once that host is no longer needed, configure it to permanently redirect to the canonical hostname.
 
 ## Indexing policy
 
