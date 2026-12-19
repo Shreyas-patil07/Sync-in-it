@@ -23,12 +23,6 @@ function createClientRouteShell(template, { title, description, route }) {
 
   html = replaceRequired(
     html,
-    /<div id="root"><\/div>/,
-    '<div id="root"></div>',
-    'the client root'
-  );
-  html = replaceRequired(
-    html,
     /<title>[\s\S]*?<\/title>/,
     `<title>${title}</title>`,
     'the document title'
