@@ -1,5 +1,57 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 
+/* Register theme tokens as colors so CSS can interpolate their values. */
+@property --page {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #050610;
+}
+@property --surface {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #0e1220;
+}
+@property --surface-raised {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #141a2c;
+}
+@property --surface-soft {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #0a0d18;
+}
+@property --surface-blue {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #0d1427;
+}
+@property --ink {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #f4f5ff;
+}
+@property --muted {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #aab2ca;
+}
+@property --quiet {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #7e89a8;
+}
+@property --line {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: rgba(210, 220, 255, .13);
+}
+@property --line-soft {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: rgba(210, 220, 255, .075);
+}
+
 :root {
   font-family: Geist, sans-serif;
   color: #f4f5ff;
@@ -885,7 +937,7 @@ a:hover .arrow-symbol, button:hover .arrow-symbol { transform: translateX(3px); 
   box-shadow: 0 2px 7px rgba(24,39,65,.10), inset 0 1px rgba(255,255,255,.95);
   transform: translateX(0) rotate(0deg);
   transform-origin: center;
-  transition: transform 2000ms cubic-bezier(.2,.8,.2,1), background-color 2000ms ease, box-shadow 2000ms ease;
+  transition: transform 750ms cubic-bezier(.2,.8,.2,1), background-color 750ms ease, box-shadow 750ms ease;
 }
 .theme-switch-icon {
   position: absolute;
@@ -897,7 +949,7 @@ a:hover .arrow-symbol, button:hover .arrow-symbol { transform: translateX(3px); 
   height: 15px;
   opacity: 0;
   transform: translateY(-50%) rotate(-110deg) scale(.65);
-  transition: opacity 2000ms ease, transform 2000ms cubic-bezier(.2,.8,.2,1);
+  transition: opacity 750ms ease, transform 750ms cubic-bezier(.2,.8,.2,1);
 }
 .theme-switch-sun { color: #c98720; }
 .theme-switch-moon { color: #65738a; }
@@ -919,7 +971,7 @@ a:hover .arrow-symbol, button:hover .arrow-symbol { transform: translateX(3px); 
   white-space: nowrap;
   opacity: 0;
   transform: translateY(5px);
-  transition: opacity 2000ms ease, transform 2000ms ease;
+  transition: opacity 750ms ease, transform 750ms ease;
 }
 :root[data-theme="light"] .theme-switch-thumb {
   transform: translateX(0) rotate(0deg);
@@ -959,7 +1011,7 @@ a:hover .arrow-symbol, button:hover .arrow-symbol { transform: translateX(3px); 
   height: 15px;
   opacity: 0;
   transform: translateY(-50%) rotate(-110deg) scale(.65);
-  transition: opacity 2000ms ease, transform 2000ms cubic-bezier(.2,.8,.2,1);
+  transition: opacity 750ms ease, transform 750ms cubic-bezier(.2,.8,.2,1);
   pointer-events: none;
 }
 .theme-switch-side-sun {
@@ -994,8 +1046,8 @@ a:hover .arrow-symbol, button:hover .arrow-symbol { transform: translateX(3px); 
 :root.theme-animating *,
 :root.theme-animating *::before,
 :root.theme-animating *::after {
-  transition-property: color, background, background-color, background-image, border-color, box-shadow, text-shadow, fill, stroke, opacity, transform !important;
-  transition-duration: 2000ms !important;
+  transition-property: --page, --surface, --surface-raised, --surface-soft, --surface-blue, --ink, --muted, --quiet, --line, --line-soft, color, background, background-color, background-image, border-color, box-shadow, text-shadow, fill, stroke, opacity, transform !important;
+  transition-duration: 750ms !important;
   transition-timing-function: ease-in-out !important;
 }
 @media (max-width: 820px) {
