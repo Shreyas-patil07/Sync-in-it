@@ -89,6 +89,7 @@ function applyPageMetadata(page: Page): void {
 }
 
 function resolvePage(): Page {
+  if (typeof window === 'undefined') return 'home';
   const path = window.location.pathname.replace(/\/$/, '') || '/';
   if (path === '/') return 'home';
   if (path === '/browser') {
