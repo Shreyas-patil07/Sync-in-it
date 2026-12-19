@@ -948,6 +948,17 @@ a:hover .arrow-symbol, button:hover .arrow-symbol { transform: translateX(3px); 
   transform: translateX(40px);
 }
 :root[data-theme="dark"] .theme-switch-label-dark { color: #f5f7ff; }
+.theme-switch {
+  touch-action: pan-y;
+}
+.theme-switch-thumb {
+  cursor: grab;
+}
+.theme-switch.is-dragging .theme-switch-thumb {
+  cursor: grabbing;
+  transition: none !important;
+  transform: translateX(var(--theme-switch-offset));
+}
 .theme-switch:focus-visible {
   outline: 2px solid var(--cyan);
   outline-offset: 3px;
