@@ -6,8 +6,8 @@
 
 > A multi-device listening experience. Lite is the current browser product; the fresh native Android client is now under development, with iOS to follow.
 
-**Website:** https://syncinit-beta.vercel.app  
-**Lite:** https://syncinit-beta.vercel.app/lite  
+**Website:** https://syncmp3.vercel.app  
+**Lite:** https://syncmp3.vercel.app/lite  
 **Repository:** https://github.com/Shreyas-patil07/Sync-in-it
 
 ## Product direction
