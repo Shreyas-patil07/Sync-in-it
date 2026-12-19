@@ -863,3 +863,173 @@
   box-shadow: 0 12px 30px rgba(255,255,255,.2);
 }
 .browser-role-primary:disabled { cursor: not-allowed; opacity: .68; }
+
+
+/* Lite light theme */
+:root[data-theme="light"] .browser-room-page {
+  color: #172033;
+  background:
+    radial-gradient(ellipse at 15% 8%, rgba(32,160,190,.08), transparent 34%),
+    radial-gradient(ellipse at 87% 15%, rgba(142,105,210,.075), transparent 35%);
+}
+:root[data-theme="light"] .browser-room-panel {
+  border-color: rgba(35,53,82,.12);
+  background: linear-gradient(150deg,#ffffff,#f8fafd);
+  box-shadow: 0 20px 55px rgba(35,53,82,.08), inset 0 1px #ffffff;
+}
+:root[data-theme="light"] .browser-role-card:not(.browser-role-primary) {
+  color: #172033;
+  border-color: rgba(35,53,82,.13);
+  background: linear-gradient(145deg,#ffffff,#f6f8fc);
+}
+:root[data-theme="light"] .browser-role-join { background: #f5f8fc; }
+:root[data-theme="light"] .browser-room-page .browser-section-title h2,
+:root[data-theme="light"] .browser-room-page .browser-active-topline h2,
+:root[data-theme="light"] .browser-room-page .browser-room-section h3,
+:root[data-theme="light"] .browser-room-page .browser-peer-identity strong,
+:root[data-theme="light"] .browser-room-page .browser-speaker-status strong,
+:root[data-theme="light"] .browser-room-page .browser-room-connection b,
+:root[data-theme="light"] .browser-room-page .browser-spatial-settings b,
+:root[data-theme="light"] .browser-room-page .browser-chat-message p,
+:root[data-theme="light"] .browser-room-page .bs-now-playing > strong,
+:root[data-theme="light"] .browser-room-page .bs-track-select strong,
+:root[data-theme="light"] .browser-room-page .bs-timing-grid b,
+:root[data-theme="light"] .browser-room-page .bs-slider b,
+:root[data-theme="light"] .browser-room-page .bs-metronome strong,
+:root[data-theme="light"] .browser-room-page .bs-search-result strong,
+:root[data-theme="light"] .browser-room-page .bs-side-peers > div,
+:root[data-theme="light"] .browser-room-page .bs-active-rooms button {
+  color: #172033;
+}
+:root[data-theme="light"] .browser-room-page .browser-role-number,
+:root[data-theme="light"] .browser-room-page .browser-section-title p,
+:root[data-theme="light"] .browser-room-page .browser-field-hint,
+:root[data-theme="light"] .browser-room-page .browser-room-code,
+:root[data-theme="light"] .browser-room-page .browser-peer-identity small,
+:root[data-theme="light"] .browser-room-page .browser-peer-metrics small,
+:root[data-theme="light"] .browser-room-page .browser-speaker-status span,
+:root[data-theme="light"] .browser-room-page .browser-room-connection small,
+:root[data-theme="light"] .browser-room-page .browser-spatial-heading p,
+:root[data-theme="light"] .browser-room-page .browser-spatial-settings label,
+:root[data-theme="light"] .browser-room-page .browser-chat-heading span,
+:root[data-theme="light"] .browser-room-page .browser-chat-heading small,
+:root[data-theme="light"] .browser-room-page .browser-chat-empty,
+:root[data-theme="light"] .browser-room-page .browser-chat-message time,
+:root[data-theme="light"] .browser-room-page .browser-queue-controls > span,
+:root[data-theme="light"] .browser-room-page .bs-now-playing > span,
+:root[data-theme="light"] .browser-room-page .bs-now-playing small,
+:root[data-theme="light"] .browser-room-page .bs-progress span,
+:root[data-theme="light"] .browser-room-page .bs-playback-options,
+:root[data-theme="light"] .browser-room-page .bs-slider,
+:root[data-theme="light"] .browser-room-page .bs-search,
+:root[data-theme="light"] .browser-room-page .bs-permissions,
+:root[data-theme="light"] .browser-room-page .bs-track-select > span,
+:root[data-theme="light"] .browser-room-page .bs-track-select small,
+:root[data-theme="light"] .browser-room-page .bs-track-state,
+:root[data-theme="light"] .browser-room-page .bs-active-rooms span,
+:root[data-theme="light"] .browser-room-page .bs-side-peers small {
+  color: #596579;
+}
+:root[data-theme="light"] .browser-room-page .browser-peer-metrics span,
+:root[data-theme="light"] .browser-room-page .bs-track-state.is-ready { color: #13836f; }
+:root[data-theme="light"] .browser-room-page .browser-room-connection b.is-configured { color: #13836f; }
+:root[data-theme="light"] .browser-room-page .browser-room-connection b.is-missing,
+:root[data-theme="light"] .browser-room-page .browser-connection-alert { color: #a66a16 !important; }
+:root[data-theme="light"] .browser-room-page .browser-text-input,
+:root[data-theme="light"] .browser-room-page .browser-chat-form input {
+  color: #172033;
+  border-color: rgba(35,53,82,.17);
+  background: #ffffff;
+  box-shadow: inset 0 1px rgba(23,32,51,.025);
+}
+:root[data-theme="light"] .browser-room-page .browser-text-input::placeholder { color: #8994a7; }
+:root[data-theme="light"] .browser-room-page .browser-text-input:focus,
+:root[data-theme="light"] .browser-room-page .browser-chat-form input:focus {
+  border-color: rgba(31,150,179,.55);
+  background: #ffffff;
+  box-shadow: 0 0 0 3px rgba(32,160,190,.10);
+}
+:root[data-theme="light"] .browser-room-page .browser-room-connection,
+:root[data-theme="light"] .browser-room-page .browser-chat-panel,
+:root[data-theme="light"] .browser-room-page .browser-chat-message,
+:root[data-theme="light"] .browser-room-page .bs-track,
+:root[data-theme="light"] .browser-room-page .bs-timing-grid > div,
+:root[data-theme="light"] .browser-room-page .bs-active-rooms button {
+  border-color: rgba(35,53,82,.11);
+  background: rgba(255,255,255,.84);
+}
+:root[data-theme="light"] .browser-room-page .browser-peer-row,
+:root[data-theme="light"] .browser-room-page .browser-room-status,
+:root[data-theme="light"] .browser-room-page .bs-track.is-selected {
+  border-color: rgba(31,150,179,.22);
+  background: rgba(32,160,190,.065);
+}
+:root[data-theme="light"] .browser-room-page .browser-spatial-panel,
+:root[data-theme="light"] .browser-room-page .bs-player {
+  border-color: rgba(35,53,82,.12);
+  background: linear-gradient(145deg,#f8fbff,#edf3f9);
+}
+:root[data-theme="light"] .browser-room-page .browser-spatial-stage,
+:root[data-theme="light"] .browser-room-page .bs-spatial-stage {
+  border-color: rgba(35,53,82,.14);
+  background:
+    radial-gradient(circle at center,rgba(41,136,165,.09),transparent 62%),
+    linear-gradient(rgba(80,105,140,.07) 1px,transparent 1px),
+    linear-gradient(90deg,rgba(80,105,140,.07) 1px,transparent 1px),
+    #f3f7fb;
+  background-size: auto,25% 25%,25% 25%,auto;
+}
+:root[data-theme="light"] .browser-room-page .browser-chat-log {
+  border-color: rgba(35,53,82,.11);
+  background: rgba(255,255,255,.82);
+}
+:root[data-theme="light"] .browser-room-page .bs-upload {
+  color: #172033;
+  border-color: rgba(31,150,179,.32);
+  background: rgba(32,160,190,.055);
+}
+:root[data-theme="light"] .browser-room-page .bs-upload span,
+:root[data-theme="light"] .browser-room-page .bs-upload input { color: #596579; }
+:root[data-theme="light"] .browser-room-page .bs-upload input[type="file"] {
+  border-color: rgba(35,53,82,.16);
+  color: #596579;
+  background: #ffffff;
+}
+:root[data-theme="light"] .browser-room-page .bs-upload input[type="file"]::file-selector-button {
+  color: #174055;
+  border-color: rgba(31,150,179,.22);
+  background: linear-gradient(135deg,rgba(32,160,190,.13),rgba(59,83,150,.10));
+}
+:root[data-theme="light"] .browser-room-page .button-secondary,
+:root[data-theme="light"] .browser-room-page .button-quiet {
+  color: #334158;
+  border-color: rgba(35,53,82,.14);
+  background: rgba(255,255,255,.82);
+}
+:root[data-theme="light"] .browser-room-page .button-secondary:hover,
+:root[data-theme="light"] .browser-room-page .button-quiet:hover {
+  color: #172033;
+  background: #ffffff;
+}
+:root[data-theme="light"] .browser-room-page .browser-role-primary,
+:root[data-theme="light"] .browser-room-page .browser-role-primary strong,
+:root[data-theme="light"] .browser-room-page .browser-role-primary small,
+:root[data-theme="light"] .browser-room-page .browser-role-primary .browser-role-number {
+  color: #101426;
+}
+:root[data-theme="light"] .browser-room-page .browser-role-primary {
+  border-color: rgba(35,53,82,.12);
+  background: #e9edf5;
+}
+:root[data-theme="light"] .browser-room-page .browser-role-primary:hover:not(:disabled) { background: #ffffff; }
+:root[data-theme="light"] .browser-room-page .browser-room-feedback p { color: #287466; }
+:root[data-theme="light"] .browser-room-page .browser-room-feedback.has-error p { color: #9b4c54; }
+:root[data-theme="light"] .browser-room-page .browser-room-warning p { color: #806a47; }
+:root[data-theme="light"] .browser-room-page .browser-room-warning strong { color: #94621d; }
+:root[data-theme="light"] .browser-room-page .browser-chat-message b { color: #137f91; }
+
+@media (prefers-reduced-motion: reduce) {
+  :root[data-theme="light"] .browser-room-page *,
+  :root[data-theme="light"] .browser-room-page *::before,
+  :root[data-theme="light"] .browser-room-page *::after { transition-duration: 0.01ms !important; }
+}
