@@ -92,12 +92,20 @@ p { text-wrap: pretty; }
 ::selection { color: #070810; background: var(--cyan); }
 :focus-visible { outline: 2px solid var(--cyan); outline-offset: 4px; }
 .app-shell { min-height: 100vh; overflow: clip; isolation: isolate; background: transparent; }
-.app-shell::before {
+.app-shell::before,
+.app-shell::after {
   content: '';
   position: fixed;
   z-index: -1;
   inset: 0;
   pointer-events: none;
+  background-size: auto,auto,auto,26px 26px,auto;
+  background-position: center;
+  opacity: 1;
+  transition: opacity 750ms ease;
+  will-change: opacity;
+}
+.app-shell::before {
   background-color: #050610;
   background-image:
     radial-gradient(ellipse at 14% 16%,rgba(11,48,76,.24),transparent 33%),
@@ -105,8 +113,16 @@ p { text-wrap: pretty; }
     radial-gradient(ellipse at 51% 78%,rgba(24,24,65,.17),transparent 47%),
     radial-gradient(rgba(190,205,255,.035) .65px,transparent .65px),
     linear-gradient(118deg,#040711 0%,#070918 47%,#0a0713 100%);
-  background-size: auto,auto,auto,26px 26px,auto;
-  background-position: center;
+}
+.app-shell::after {
+  background-color: #f5f7fb;
+  background-image:
+    radial-gradient(ellipse at 14% 16%,rgba(32,160,190,.10),transparent 33%),
+    radial-gradient(ellipse at 83% 23%,rgba(130,93,210,.085),transparent 38%),
+    radial-gradient(ellipse at 51% 78%,rgba(55,100,170,.055),transparent 47%),
+    radial-gradient(rgba(35,55,90,.055) .65px,transparent .65px),
+    linear-gradient(118deg,#f8fbff 0%,#f3f6fc 47%,#faf7fc 100%);
+  opacity: 0;
 }
 .shell { width: min(1200px, calc(100% - 64px)); margin-inline: auto; }
 
@@ -768,15 +784,8 @@ a:hover .arrow-symbol, button:hover .arrow-symbol { transform: translateX(3px); 
   color: #172033;
   background: #f5f7fb;
 }
-:root[data-theme="light"] .app-shell::before {
-  background-color: #f5f7fb;
-  background-image:
-    radial-gradient(ellipse at 14% 16%,rgba(32,160,190,.10),transparent 33%),
-    radial-gradient(ellipse at 83% 23%,rgba(130,93,210,.085),transparent 38%),
-    radial-gradient(ellipse at 51% 78%,rgba(55,100,170,.055),transparent 47%),
-    radial-gradient(rgba(35,55,90,.055) .65px,transparent .65px),
-    linear-gradient(118deg,#f8fbff 0%,#f3f6fc 47%,#faf7fc 100%);
-}
+:root[data-theme="light"] .app-shell::before { opacity: 0; }
+:root[data-theme="light"] .app-shell::after { opacity: 1; }
 :root[data-theme="light"] .brand-island,
 :root[data-theme="light"] .action-island,
 :root[data-theme="light"] .nav-toggle {
