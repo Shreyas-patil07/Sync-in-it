@@ -271,6 +271,12 @@ function Header({ page, navigate, theme, onThemeChange }: {
       onClick={handleSwitchClick}
     >
       <span className="theme-switch-track" ref={switchTrackRef} aria-hidden="true">
+        <span className="theme-switch-side-icon theme-switch-side-sun">
+          <Sun size={15} strokeWidth={2} />
+        </span>
+        <span className="theme-switch-side-icon theme-switch-side-moon">
+          <Moon size={15} strokeWidth={2} />
+        </span>
         <span className="theme-switch-thumb" ref={switchThumbRef}>
           <span className="theme-switch-icon theme-switch-sun">
             <Sun size={15} strokeWidth={2} />
