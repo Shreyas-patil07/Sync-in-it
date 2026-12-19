@@ -34,8 +34,8 @@ jobs:
         uses: gradle/actions/setup-gradle@v6
         with:
           gradle-version: "8.13"
-      - name: Run unit tests and assemble debug APK
-        run: gradle --no-daemon --stacktrace testDebugUnitTest assembleDebug
+      - name: Run Android lint, unit tests and assemble debug APK
+        run: gradle --no-daemon --stacktrace lintRelease testDebugUnitTest assembleDebug
       - name: Upload debug APK
         uses: actions/upload-artifact@v7
         with:
@@ -73,7 +73,7 @@ jobs:
         if: ${{ github.event_name != 'pull_request' && (startsWith(github.ref, 'refs/heads/release/') || contains(github.event.head_commit.message, '[publish-native-android-preview]') || contains(github.event.head_commit.message, '[publish-native-android-production]')) }}
         uses: actions/upload-artifact@v7
         with:
-          name: sync-in-it-native-android-v0.5.2-signed
+          name: sync-in-it-native-android-signed
           path: mobile/android/app/build/outputs/apk/release/app-release.apk
           if-no-files-found: error
           retention-days: 30
@@ -105,7 +105,7 @@ jobs:
             RELEASE_TITLE="Sync In It"
             RELEASE_HEADING="Sync In It · v${VERSION_NAME}"
             RELEASE_TYPE="Stable production release for Android."
-            RELEASE_VALIDATION="Kotlin unit tests and signed release APK assembly passed in CI. Physical multi-device playback alignment and long-duration session behavior have not yet been independently validated on hardware."
+            RELEASE_VALIDATION="Android Lint, Kotlin unit tests, debug APK assembly and signed production APK assembly passed in CI. Theme switching, drag interaction, persistence and visual contrast have not been manually smoke-tested on a physical device. Multi-device playback alignment and long-duration session behavior also remain subject to physical-device validation."
           else
             RELEASE_TITLE="Sync In It Android Preview v${VERSION_NAME}"
             RELEASE_HEADING="Sync In It Android Preview · v${VERSION_NAME}"
@@ -121,12 +121,10 @@ jobs:
           ${RELEASE_TYPE}
 
           ### What's new
-          - Restore per-device readiness when switching between queued tracks and returning to a previously played track.
-          - Confirm readiness from the server per peer; retry track-ready registration when the acknowledgement is delayed or missed.
-          - Associate ExoPlayer READY callbacks with the active room track ID to reject stale readiness callbacks.
-          - Keep synchronized Play gated until every connected device is confirmed ready for the selected track.
-          - Add shared playlist ordering and loop playback controls, plus QR-based room joining.
-          - Retain the Host-only Jam Track catalogue flow and the existing local-file upload path.
+          - Add a native Light/Dark appearance setting with a dedicated animated switch beside the Sync In It brand.
+          - Support both tap-to-toggle and horizontal thumb dragging, with sun/moon indicators and a Light/Dark label.
+          - Animate the app palette, backgrounds, text, cards, inputs and system bars over 750 ms.
+          - Persist the selected appearance across app restarts.
 
           ### Build and compatibility
           - Version code: ${VERSION_CODE}
