@@ -13,8 +13,8 @@ This is the canonical workstream decision for Sync In It.
 - Backend: Node.js room/signaling/media service in `browser-signaling/`.
 - Hosting: Vercel frontend and Render Node.js service.
 - Production endpoints:
-  - Website: https://syncinit-beta.vercel.app
-  - Lite: https://syncinit-beta.vercel.app/lite
+  - Website: https://syncmp3.vercel.app
+  - Lite: https://syncmp3.vercel.app/lite
   - Room server: https://sync-in-it.onrender.com
   - WebSocket: wss://sync-in-it.onrender.com/signal
 
