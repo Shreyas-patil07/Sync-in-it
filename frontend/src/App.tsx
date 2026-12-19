@@ -11,7 +11,7 @@ const DIRECTION_DOC = REPO + '/blob/main/docs/00_Project_Direction.md';
 type Page = 'home' | 'lite' | 'legacy' | 'not-found';
 type NavigablePage = Exclude<Page, 'not-found'>;
 
-const SITE_URL = 'https://syncmp3.vercel.app';
+const SITE_URL = 'https://syncinit-beta.vercel.app';
 const SOCIAL_IMAGE = `${SITE_URL}/images/og-preview.jpg`;
 
 const PAGE_METADATA: Record<Page, {
