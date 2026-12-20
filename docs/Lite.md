@@ -51,7 +51,9 @@ Required Render environment:
 | `NODE_ENV` | Set to `production` so the exact origin allowlist is enforced. |
 | `ALLOWED_ORIGINS` | Comma-separated frontend origins, without paths or trailing slashes. |
 | `PUBLIC_URL` | Set to `https://sync-in-it.onrender.com`; used to create uploaded-audio URLs. |
-| `TUNE_FETCHER_URL` | HTTPS base URL of the Tune Fetcher API, for example `https://tune-fetcher.example.com`. |\n| `TUNE_FETCHER_SERVICE_TOKEN` | Server-only bearer token matching `SYNCINIT_SERVICE_TOKEN` in Tune Fetcher. Never expose it to Vite or the browser. |\n| `TUNE_FETCHER_ARTIFACT_HOSTS` | Comma-separated exact hostnames allowed for signed artifact redirects. In R2 mode, include the account-specific `*.r2.cloudflarestorage.com` hostname without a scheme. Leave empty for local filesystem storage. |
+| `TUNE_FETCHER_URL` | HTTPS base URL of the Tune Fetcher API, for example `https://tune-fetcher.example.com`. |
+| `TUNE_FETCHER_SERVICE_TOKEN` | Server-only bearer token matching `SYNCINIT_SERVICE_TOKEN` in Tune Fetcher. Never expose it to Vite or the browser. |
+| `TUNE_FETCHER_ARTIFACT_HOSTS` | Comma-separated exact hostnames allowed for signed artifact redirects. In R2 mode, include the exact account hostname, such as `<ACCOUNT_ID>.r2.cloudflarestorage.com`, without a scheme. Leave empty for local filesystem storage. |
 | `PORT` | Supplied by Render. |
 
 **Retired backend:** the previous Python/FastAPI service, Android cloud-session API and LiveKit media ingress are no longer part of this deployment. The primary Render service runs Node.js only; it does not expose the old Android API routes. Do not restore the old LiveKit environment variables or point current clients at the retired API.
