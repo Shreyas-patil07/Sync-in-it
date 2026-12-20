@@ -2,6 +2,7 @@
 name: Native iOS
 
 on:
+  workflow_dispatch:
   pull_request:
     paths:
       - "mobile/ios/**"
@@ -27,7 +28,7 @@ concurrency:
 
 jobs:
   ios-build-and-test:
-    name: iOS build and protocol tests
+    name: iOS build, Appetize artifact and protocol tests
     runs-on: macos-latest
     timeout-minutes: 30
     defaults:
@@ -58,8 +59,32 @@ jobs:
             -project SyncInIt.xcodeproj \
             -scheme SyncInIt \
             -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath "$RUNNER_TEMP/SyncInItDerivedData" \
             CODE_SIGNING_ALLOWED=NO \
             build
+
+      - name: Package Appetize-compatible iOS Simulator build
+        run: |
+          APP_PATH="$RUNNER_TEMP/SyncInItDerivedData/Build/Products/Debug-iphonesimulator/SyncInIt.app"
+          ZIP_PATH="$RUNNER_TEMP/SyncInIt-iOS-Simulator.zip"
+
+          if [[ ! -d "$APP_PATH" ]]; then
+            echo "::error::Expected simulator app bundle was not found at $APP_PATH"
+            exit 1
+          fi
+
+          ditto -c -k --sequesterRsrc --keepParent "$APP_PATH" "$ZIP_PATH"
+          test -s "$ZIP_PATH"
+          echo "Packaged simulator app: $ZIP_PATH"
+          ls -lh "$ZIP_PATH"
+
+      - name: Upload Appetize-compatible simulator build
+        uses: actions/upload-artifact@v4
+        with:
+          name: sync-in-it-ios-simulator
+          path: ${{ runner.temp }}/SyncInIt-iOS-Simulator.zip
+          if-no-files-found: error
+          retention-days: 14
 
       - name: Run unit tests on an available iPhone simulator
         run: |
@@ -80,5 +105,6 @@ jobs:
             -project SyncInIt.xcodeproj \
             -scheme SyncInIt \
             -destination "platform=iOS Simulator,id=${SIMULATOR_ID}" \
+            -derivedDataPath "$RUNNER_TEMP/SyncInItDerivedData" \
             CODE_SIGNING_ALLOWED=NO \
             test
