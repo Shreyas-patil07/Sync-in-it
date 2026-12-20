@@ -768,7 +768,8 @@ private struct PlaylistCard: View {
                 }
             }
 
-            ForEach(Array(store.tracks.enumerated()), id: \.element.id) { index, track in
+            ForEach(store.tracks.indices, id: \.self) { index in
+                let track = store.tracks[index]
                 let selected = track.id == store.activeTrackID
                 HStack(spacing: 8) {
                     VStack(alignment: .leading, spacing: 3) {
@@ -822,6 +823,7 @@ private struct PlaylistCard: View {
 }
 
 private struct RoomChatSheet: View {
+    @Environment(\.dismiss) private var dismiss
     @ObservedObject var store: SyncInItStore
     let theme: AppTheme
     @State private var draft = ""
@@ -838,10 +840,9 @@ private struct RoomChatSheet: View {
                         .foregroundStyle(theme.quiet)
                 }
                 Spacer()
-                Button("Close") { }
+                Button("Close") { dismiss() }
                     .font(.geist(12, weight: .semibold))
                     .foregroundStyle(theme.muted)
-                    .accessibilityHidden(true)
             }
 
             ScrollViewReader { proxy in
@@ -889,7 +890,7 @@ private struct RoomChatSheet: View {
                         .foregroundStyle(draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? theme.quiet : theme.page)
                         .padding(.horizontal, 16)
                         .frame(height: 46)
-                        .background(draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? theme.panelRaised : AppTheme.brandGradient, in: RoundedRectangle(cornerRadius: 13))
+                        .background(draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? theme.panelRaised : Color(hex: 0x20DFF2), in: RoundedRectangle(cornerRadius: 13))
                 }
                 .disabled(draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
@@ -1015,7 +1016,12 @@ private struct IntroOverlay: View {
 
 private struct AppPanel<Content: View>: View {
     let theme: AppTheme
-    @ViewBuilder var content: Content
+    let content: Content
+
+    init(theme: AppTheme, @ViewBuilder content: () -> Content) {
+        self.theme = theme
+        self.content = content()
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
