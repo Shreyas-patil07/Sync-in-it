@@ -800,7 +800,8 @@ export default function BeatSyncRoom() {
       if (!response.ok) {
         const details = payload.error && typeof payload.error === 'object'
           ? payload.error as { message?: string }
-          : undefined;\n        setSearchUnavailable(String(payload.message ?? details?.message ?? payload.error ?? 'Music search is unavailable.'));
+          : undefined;
+        setSearchUnavailable(String(payload.message ?? details?.message ?? payload.error ?? 'Music search is unavailable.'));
         setSearchResults([]);
       } else {
         const data = payload.data as { tracks?: { items?: Array<Record<string, unknown>> } } | undefined;
