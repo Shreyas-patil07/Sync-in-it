@@ -57,7 +57,7 @@ final class NativeAudioEngine {
         guard let file = audioFile else {
             throw NSError(domain: "SyncInIt.Audio", code: 2, userInfo: [NSLocalizedDescriptionKey: "No prepared audio is available."])
         }
-        guard engine.isRunning else { try engine.start() }
+        if !engine.isRunning { try engine.start() }
         player.stop()
 
         let sampleRate = file.processingFormat.sampleRate
