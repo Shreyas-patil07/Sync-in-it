@@ -748,9 +748,11 @@ export default function BeatSyncRoom() {
       setStatus('Preparing ' + trackName + '…');
       const deadline = Date.now() + 32 * 60 * 1000;
       while (Date.now() < deadline) {
+        if (roomCodeRef.current !== roomCode || hostTokenRef.current !== hostToken) return;
         const response = await fetch(SIGNALING_HTTP + statusUrl, {
           headers: { authorization: 'Bearer ' + hostToken },
           cache: 'no-store',
+          signal: AbortSignal.timeout(135_000),
         });
         const payload = await response.json() as Record<string, unknown>;
         if (!response.ok) {
