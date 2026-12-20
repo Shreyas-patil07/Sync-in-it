@@ -798,7 +798,9 @@ export default function BeatSyncRoom() {
       const response = await fetch(SIGNALING_HTTP + '/music/search?q=' + encodeURIComponent(query));
       const payload = await response.json() as Record<string, unknown>;
       if (!response.ok) {
-        const details = payload.error && typeof payload.error === 'object'\n          ? payload.error as { message?: string }\n          : undefined;\n        setSearchUnavailable(String(payload.message ?? details?.message ?? payload.error ?? 'Music search is unavailable.'));
+        const details = payload.error && typeof payload.error === 'object'
+          ? payload.error as { message?: string }
+          : undefined;\n        setSearchUnavailable(String(payload.message ?? details?.message ?? payload.error ?? 'Music search is unavailable.'));
         setSearchResults([]);
       } else {
         const data = payload.data as { tracks?: { items?: Array<Record<string, unknown>> } } | undefined;
