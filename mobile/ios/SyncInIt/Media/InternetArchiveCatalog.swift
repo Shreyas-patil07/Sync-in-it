@@ -111,9 +111,11 @@ actor InternetArchiveCatalog {
             throw catalogError("The selected audio asset is no longer available or exceeds the 40 MiB limit.")
         }
 
-        var components = URLComponents(string: "https://archive.org/download")!
-        components.path += "/\(track.archiveIdentifier)/\(track.fileName.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? track.fileName)"
-        let request = URLRequest(url: components.url!)
+        let downloadURL = URL(string: "https://archive.org")!
+            .appending(path: "download")
+            .appending(path: track.archiveIdentifier)
+            .appending(path: track.fileName)
+        let request = URLRequest(url: downloadURL)
         let (temporary, response) = try await session.download(for: request)
         guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
             throw catalogError("Internet Archive could not download this audio file.")
@@ -184,7 +186,7 @@ actor InternetArchiveCatalog {
 
     private static func safeFileName(_ value: String) -> Bool {
         !value.isEmpty && value.count <= 240 && !value.contains("/") && !value.contains("\\") &&
-        value != "." && value != ".." && !value.unicodeScalars.contains(where: CharacterSet.controlCharacters.contains)
+        value != "." && value != ".." && !value.unicodeScalars.contains(where: { CharacterSet.controlCharacters.contains($0) })
     }
 
     private static func text(_ value: Any?) -> String? {
