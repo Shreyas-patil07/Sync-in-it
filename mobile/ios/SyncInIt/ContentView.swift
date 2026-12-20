@@ -993,7 +993,7 @@ private struct IntroOverlay: View {
                         .resizable()
                         .scaledToFit()
                         .frame(width: expanded ? 26 : 210, height: expanded ? 26 : 210)
-                    Text(
+                    (
                         Text("sync").foregroundColor(theme.ink) +
                         Text("in").foregroundColor(Color(hex: 0x20DFF2)) +
                         Text("it").foregroundColor(theme.ink)
