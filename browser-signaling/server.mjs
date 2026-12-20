@@ -335,7 +335,14 @@ function tuneFetcherIsConfigured() {
   if (!TUNE_FETCHER_URL || !TUNE_FETCHER_SERVICE_TOKEN) return false;
   try {
     const parsed = new URL(TUNE_FETCHER_URL);
-    if (!['http:', 'https:'].includes(parsed.protocol) || parsed.username || parsed.password) return false;
+    if (
+      !['http:', 'https:'].includes(parsed.protocol)
+      || parsed.username
+      || parsed.password
+      || parsed.pathname !== '/'
+      || parsed.search
+      || parsed.hash
+    ) return false;
     if (process.env.NODE_ENV === 'production' && parsed.protocol !== 'https:') return false;
     return true;
   } catch {
@@ -891,7 +898,10 @@ async function handleHttp(request, response) {
           }, origin);
           return;
         }
-        json(response, 202, musicImportSnapshot(existing), origin);
+        json(response, 202, {
+          ...musicImportSnapshot(existing),
+          statusUrl: '/music/status/' + roomCode + '/' + existing.importId,
+        }, origin);
         return;
       }
       musicImportKeys.delete(idempotencyScope);
@@ -968,6 +978,10 @@ async function handleHttp(request, response) {
   if (request.method === 'GET' && musicStatusMatch) {
     const roomCode = musicStatusMatch[1].toUpperCase();
     const importId = musicStatusMatch[2].toLowerCase();
+    if (!MUSIC_IMPORT_ID_PATTERN.test(importId)) {
+      json(response, 404, { error: 'music_import_not_found', message: 'This music import was not found or has expired.' }, origin);
+      return;
+    }
     const room = rooms.get(roomCode);
     const auth = String(request.headers.authorization ?? '').replace(/^Bearer\s+/i, '');
     if (!room || auth.length < 24 || auth !== room.hostToken) {
