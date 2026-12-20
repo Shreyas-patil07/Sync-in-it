@@ -326,6 +326,10 @@ final class SyncInItStore: ObservableObject {
 
     func copyRoomCode() -> String? { activeRoomCode }
 
+    func presentMessage(_ value: String) {
+        message = value
+    }
+
     private func handle(_ event: [String: Any]) {
         guard let type = event["type"] as? String else { return }
         switch type {
