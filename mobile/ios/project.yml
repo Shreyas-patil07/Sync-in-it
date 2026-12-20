@@ -21,6 +21,7 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.syncinit.ios
         PRODUCT_NAME: "Sync In It"
+        PRODUCT_MODULE_NAME: SyncInIt
         SWIFT_VERSION: "6.0"
         GENERATE_INFOPLIST_FILE: YES
         TARGETED_DEVICE_FAMILY: "1,2"
@@ -64,3 +65,21 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: com.syncinit.ios.tests
         SWIFT_VERSION: "6.0"
         GENERATE_INFOPLIST_FILE: YES
+
+schemes:
+  SyncInIt:
+    build:
+      targets:
+        SyncInIt: all
+    test:
+      config: Debug
+      targets:
+        - SyncInItTests
+    run:
+      config: Debug
+    profile:
+      config: Release
+    analyze:
+      config: Debug
+    archive:
+      config: Release
