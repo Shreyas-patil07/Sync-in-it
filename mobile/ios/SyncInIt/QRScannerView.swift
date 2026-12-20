@@ -14,7 +14,7 @@ struct QRScannerView: UIViewControllerRepresentable {
 }
 
 final class QRScannerController: UIViewController, @preconcurrency AVCaptureMetadataOutputObjectsDelegate {
-    private let captureSession = AVCaptureSession()
+    nonisolated(unsafe) private let captureSession = AVCaptureSession()
     private let previewLayer = AVCaptureVideoPreviewLayer()
     private let onCode: (String) -> Void
     private var hasConfigured = false
