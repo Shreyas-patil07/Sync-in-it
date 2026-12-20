@@ -442,6 +442,7 @@ test('same idempotency key returns the existing import instead of creating a sec
   assert.equal(first.status, 202);
   assert.equal(retry.status, 202);
   assert.equal(retryPayload.importId, firstPayload.importId);
+  assert.equal(retryPayload.statusUrl, firstPayload.statusUrl);
 });
 
 test('failed Tune Fetcher jobs do not create a room track', async (t) => {
