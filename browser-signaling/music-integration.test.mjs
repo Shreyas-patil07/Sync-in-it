@@ -389,8 +389,8 @@ test('music import is asynchronous and adds the completed MP3 through the existi
   send(room.host, { type: 'track-ready', trackId: completed.track.id });
   send(speaker, { type: 'track-ready', trackId: completed.track.id });
   await Promise.all([
-    nextMessage(room.host, 'track-readiness', (message) => message.trackId === completed.track.id && message.ready === 2),
-    nextMessage(speaker, 'track-readiness', (message) => message.trackId === completed.track.id && message.ready === 2),
+    nextMessage(room.host, 'track-readiness', (message) => message.trackId === completed.track.id && message.peers?.length === 2 && message.peers.every((peer) => peer.readyTrackIds.includes(completed.track.id))),
+    nextMessage(speaker, 'track-readiness', (message) => message.trackId === completed.track.id && message.peers?.length === 2 && message.peers.every((peer) => peer.readyTrackIds.includes(completed.track.id))),
   ]);
 
   send(room.host, {
