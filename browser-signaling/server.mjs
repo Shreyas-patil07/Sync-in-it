@@ -11,6 +11,17 @@ const MAX_TRACK_BYTES = 40 * 1024 * 1024;
 const MAX_ROOM_BYTES = 140 * 1024 * 1024;
 const ROOM_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const PUBLIC_URL = (process.env.PUBLIC_URL ?? 'https://sync-in-it.onrender.com').replace(/\/+$/, '');
+const TUNE_FETCHER_URL = (process.env.TUNE_FETCHER_URL ?? '').trim().replace(/\/+$/, '');
+const TUNE_FETCHER_SERVICE_TOKEN = (process.env.TUNE_FETCHER_SERVICE_TOKEN ?? '').trim();
+const TUNE_FETCHER_ARTIFACT_HOSTS = new Set((process.env.TUNE_FETCHER_ARTIFACT_HOSTS ?? '')
+  .split(',').map((value) => value.trim().toLowerCase()).filter(Boolean));
+const TUNE_FETCHER_REQUEST_TIMEOUT_MS = 15_000;
+const TUNE_FETCHER_ARTIFACT_TIMEOUT_MS = 120_000;
+const MUSIC_IMPORT_TTL_MS = 60 * 60 * 1000;
+const MAX_ACTIVE_MUSIC_IMPORTS_PER_ROOM = 3;
+const IDEMPOTENCY_KEY_PATTERN = /^[A-Za-z0-9._:-]{1,128}$/;
+const TUNE_FETCHER_JOB_ID_PATTERN = /^[a-f0-9]{32}$/;
+const MUSIC_IMPORT_ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const ALLOWED_ORIGINS = new Set((process.env.ALLOWED_ORIGINS ?? '')
   .split(',').map((value) => value.trim()).filter(Boolean));
 const rooms = new Map();
@@ -18,6 +29,8 @@ const clients = new Map();
 const audioObjects = new Map();
 const joinAttempts = new Map();
 const chatAttempts = new Map();
+const musicImports = new Map();
+const musicImportKeys = new Map();
 
 function allowedOrigin(origin) {
   if (ALLOWED_ORIGINS.size > 0) return ALLOWED_ORIGINS.has(origin ?? '');
@@ -35,7 +48,7 @@ function corsHeaders(origin) {
   return {
     'access-control-allow-origin': permitted ? origin : 'null',
     'access-control-allow-methods': 'GET,HEAD,POST,OPTIONS',
-    'access-control-allow-headers': 'content-type,authorization,x-file-name',
+    'access-control-allow-headers': 'content-type,authorization,x-file-name,idempotency-key',
     'access-control-max-age': '600',
     vary: 'Origin',
   };
@@ -261,6 +274,7 @@ function createTrack(room, file, contentType, filename) {
 function removeRoom(code) {
   const room = rooms.get(code);
   if (!room) return;
+  cancelRoomMusicImports(code);
   for (const track of room.tracks) audioObjects.delete(track.id);
   for (const socket of roomMembers(room)) {
     const client = clients.get(socket);
@@ -306,6 +320,417 @@ async function readLimitedBody(request, maximum) {
     chunks.push(chunk);
   }
   return Buffer.concat(chunks, total);
+}
+
+class MusicIntegrationError extends Error {
+  constructor(status, code, message, retryable = false) {
+    super(message);
+    this.status = status;
+    this.code = code;
+    this.retryable = retryable;
+  }
+}
+
+function tuneFetcherIsConfigured() {
+  if (!TUNE_FETCHER_URL || !TUNE_FETCHER_SERVICE_TOKEN) return false;
+  try {
+    const parsed = new URL(TUNE_FETCHER_URL);
+    if (
+      !['http:', 'https:'].includes(parsed.protocol)
+      || parsed.username
+      || parsed.password
+      || parsed.pathname !== '/'
+      || parsed.search
+      || parsed.hash
+    ) return false;
+    if (process.env.NODE_ENV === 'production' && parsed.protocol !== 'https:') return false;
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function tuneFetcherHeaders(extra = {}) {
+  return {
+    authorization: 'Bearer ' + TUNE_FETCHER_SERVICE_TOKEN,
+    ...extra,
+  };
+}
+
+async function tuneFetcherJson(path, options = {}) {
+  if (!tuneFetcherIsConfigured()) {
+    throw new MusicIntegrationError(
+      503,
+      'tune_fetcher_not_configured',
+      'Tune Fetcher is not configured on the room service.',
+    );
+  }
+
+  let upstream;
+  try {
+    const headers = tuneFetcherHeaders(options.headers ?? {});
+    const fetchOptions = {
+      method: options.method ?? 'GET',
+      headers,
+      signal: AbortSignal.timeout(options.timeoutMs ?? TUNE_FETCHER_REQUEST_TIMEOUT_MS),
+    };
+    if (options.body !== undefined) {
+      headers['content-type'] = 'application/json';
+      fetchOptions.body = JSON.stringify(options.body);
+    }
+    if (options.idempotencyKey) headers['idempotency-key'] = options.idempotencyKey;
+
+    upstream = await fetch(new URL(path, TUNE_FETCHER_URL), fetchOptions);
+  } catch {
+    throw new MusicIntegrationError(
+      502,
+      'tune_fetcher_unavailable',
+      'Tune Fetcher is temporarily unavailable. Try again.',
+      true,
+    );
+  }
+
+  let payload = null;
+  try {
+    payload = await upstream.json();
+  } catch {
+    // An invalid upstream response is handled by the status and shape checks below.
+  }
+
+  if (!upstream.ok) {
+    const details = payload?.error && typeof payload.error === 'object' ? payload.error : {};
+    const code = typeof details.code === 'string' ? details.code : 'tune_fetcher_request_failed';
+    const message = typeof details.message === 'string'
+      ? details.message
+      : 'Tune Fetcher could not complete the request.';
+    throw new MusicIntegrationError(
+      upstream.status,
+      code,
+      message,
+      upstream.status === 429 || upstream.status >= 500,
+    );
+  }
+
+  if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
+    throw new MusicIntegrationError(
+      502,
+      'tune_fetcher_invalid_response',
+      'Tune Fetcher returned an invalid response.',
+      true,
+    );
+  }
+  return payload;
+}
+
+function musicImportSnapshot(operation) {
+  const result = {
+    importId: operation.importId,
+    status: operation.status,
+    progress: operation.progress ?? null,
+  };
+  if (operation.track) result.track = operation.track;
+  if (operation.error) result.error = operation.error;
+  if (operation.message) result.message = operation.message;
+  return result;
+}
+
+function pruneMusicImports(now = Date.now()) {
+  for (const [importId, operation] of musicImports) {
+    if (now - operation.createdAt <= MUSIC_IMPORT_TTL_MS) continue;
+    musicImports.delete(importId);
+    musicImportKeys.delete(operation.idempotencyScope);
+  }
+}
+
+function cancelRoomMusicImports(roomCode) {
+  for (const [importId, operation] of musicImports) {
+    if (operation.roomCode !== roomCode) continue;
+    musicImports.delete(importId);
+    musicImportKeys.delete(operation.idempotencyScope);
+    if (['queued', 'running'].includes(operation.status) && TUNE_FETCHER_JOB_ID_PATTERN.test(operation.jobId)) {
+      void fetch(new URL('/v1/downloads/' + operation.jobId, TUNE_FETCHER_URL), {
+        method: 'DELETE',
+        headers: tuneFetcherHeaders(),
+        signal: AbortSignal.timeout(3_000),
+      }).catch(() => {});
+    }
+  }
+}
+
+function musicImportError(operation, error) {
+  operation.status = 'failed';
+  operation.progress = null;
+  operation.error = {
+    code: error instanceof MusicIntegrationError ? error.code : 'music_import_failed',
+    message: error instanceof MusicIntegrationError
+      ? error.message
+      : 'The selected track could not be imported.',
+  };
+  operation.updatedAt = Date.now();
+}
+
+async function fetchTuneFetcherAudio(jobId, maximumBytes) {
+  if (!tuneFetcherIsConfigured()) {
+    throw new MusicIntegrationError(503, 'tune_fetcher_not_configured', 'Tune Fetcher is not configured.');
+  }
+  if (!TUNE_FETCHER_JOB_ID_PATTERN.test(jobId)) {
+    throw new MusicIntegrationError(502, 'invalid_download_job', 'Tune Fetcher returned an invalid download job.');
+  }
+
+  const fileUrl = new URL('/v1/downloads/' + jobId + '/file', TUNE_FETCHER_URL);
+  let audioResponse;
+  try {
+    audioResponse = await fetch(fileUrl, {
+      headers: tuneFetcherHeaders(),
+      redirect: 'manual',
+      signal: AbortSignal.timeout(TUNE_FETCHER_ARTIFACT_TIMEOUT_MS),
+    });
+  } catch {
+    throw new MusicIntegrationError(
+      502,
+      'artifact_fetch_failed',
+      'The completed audio file could not be retrieved. Retrying may help.',
+      true,
+    );
+  }
+
+  if ([301, 302, 303, 307, 308].includes(audioResponse.status)) {
+    const location = audioResponse.headers.get('location');
+    let target;
+    try {
+      target = new URL(location ?? '', fileUrl);
+    } catch {
+      throw new MusicIntegrationError(502, 'invalid_artifact_redirect', 'Tune Fetcher returned an invalid file redirect.');
+    }
+
+    const base = new URL(TUNE_FETCHER_URL);
+    const sameOrigin = target.origin === base.origin;
+    const allowedArtifactHost = TUNE_FETCHER_ARTIFACT_HOSTS.has(target.hostname.toLowerCase());
+    const secure = target.protocol === 'https:' || (
+      sameOrigin && base.protocol === 'http:' && process.env.NODE_ENV !== 'production'
+    );
+    if (
+      !location
+      || (!sameOrigin && !allowedArtifactHost)
+      || !secure
+      || target.username
+      || target.password
+      || target.hash
+      || (!sameOrigin && target.port && target.port !== '443')
+    ) {
+      throw new MusicIntegrationError(
+        502,
+        'artifact_redirect_rejected',
+        'The audio storage redirect is not an approved destination.',
+      );
+    }
+
+    try {
+      audioResponse = await fetch(target, {
+        headers: sameOrigin ? tuneFetcherHeaders() : {},
+        redirect: 'error',
+        signal: AbortSignal.timeout(TUNE_FETCHER_ARTIFACT_TIMEOUT_MS),
+      });
+    } catch {
+      throw new MusicIntegrationError(
+        502,
+        'artifact_fetch_failed',
+        'The completed audio file could not be retrieved. Retrying may help.',
+        true,
+      );
+    }
+  }
+
+  if (!audioResponse.ok) {
+    const retryable = audioResponse.status === 429 || audioResponse.status >= 500;
+    throw new MusicIntegrationError(
+      audioResponse.status === 404 || audioResponse.status === 410 ? 410 : 502,
+      'artifact_unavailable',
+      'The completed audio file is no longer available.',
+      retryable,
+    );
+  }
+
+  const contentType = (audioResponse.headers.get('content-type') ?? '')
+    .split(';')[0].trim().toLowerCase();
+  if (contentType !== 'audio/mpeg') {
+    throw new MusicIntegrationError(
+      415,
+      'invalid_audio_content_type',
+      'Tune Fetcher did not return an MP3 audio file.',
+    );
+  }
+
+  const contentLength = Number(audioResponse.headers.get('content-length'));
+  if (Number.isFinite(contentLength) && contentLength > maximumBytes) {
+    throw new MusicIntegrationError(
+      413,
+      'audio_size_limit_exceeded',
+      'The completed audio file exceeds the room upload limit.',
+    );
+  }
+
+  if (!audioResponse.body) {
+    throw new MusicIntegrationError(502, 'empty_audio_file', 'Tune Fetcher returned an empty audio file.');
+  }
+
+  const chunks = [];
+  let total = 0;
+  try {
+    for await (const chunk of audioResponse.body) {
+      const buffer = Buffer.from(chunk);
+      total += buffer.length;
+      if (total > maximumBytes) {
+        throw new MusicIntegrationError(
+          413,
+          'audio_size_limit_exceeded',
+          'The completed audio file exceeds the room upload limit.',
+        );
+      }
+      chunks.push(buffer);
+    }
+  } catch (error) {
+    if (error instanceof MusicIntegrationError) throw error;
+    throw new MusicIntegrationError(
+      502,
+      'artifact_fetch_failed',
+      'The completed audio file could not be read. Retrying may help.',
+      true,
+    );
+  }
+
+  if (total === 0) {
+    throw new MusicIntegrationError(502, 'empty_audio_file', 'Tune Fetcher returned an empty audio file.');
+  }
+  return Buffer.concat(chunks, total);
+}
+
+async function refreshMusicImport(operation) {
+  if (operation.pollPromise) return operation.pollPromise;
+  if (!['queued', 'running'].includes(operation.status)) return operation;
+
+  const currentPromise = (async () => {
+    const job = await tuneFetcherJson('/v1/downloads/' + operation.jobId);
+    if (job.status === 'queued' || job.status === 'running') {
+      operation.status = job.status;
+      operation.progress = Number.isInteger(job.progress) ? job.progress : null;
+      operation.updatedAt = Date.now();
+      return operation;
+    }
+
+    if (job.status === 'failed' || job.status === 'cancelled') {
+      operation.status = 'failed';
+      operation.error = {
+        code: typeof job.error?.code === 'string' ? job.error.code : 'download_failed',
+        message: typeof job.error?.message === 'string'
+          ? job.error.message
+          : 'Tune Fetcher could not process this track.',
+      };
+      operation.progress = null;
+      operation.updatedAt = Date.now();
+      return operation;
+    }
+
+    if (job.status !== 'completed') {
+      throw new MusicIntegrationError(
+        502,
+        'invalid_download_status',
+        'Tune Fetcher returned an invalid download status.',
+        true,
+      );
+    }
+
+    const room = rooms.get(operation.roomCode);
+    if (!room) {
+      operation.status = 'cancelled';
+      operation.updatedAt = Date.now();
+      return operation;
+    }
+
+    const metadata = job.artifact;
+    if (
+      !metadata
+      || metadata.format !== 'mp3'
+      || metadata.content_type !== 'audio/mpeg'
+      || !Number.isSafeInteger(metadata.size_bytes)
+      || metadata.size_bytes <= 0
+    ) {
+      throw new MusicIntegrationError(
+        502,
+        'invalid_artifact_metadata',
+        'Tune Fetcher returned invalid audio metadata.',
+      );
+    }
+
+    const used = room.tracks.reduce((sum, track) => sum + track.size, 0);
+    const maximumBytes = Math.min(MAX_TRACK_BYTES, MAX_ROOM_BYTES - used);
+    if (maximumBytes <= 0 || metadata.size_bytes > maximumBytes) {
+      throw new MusicIntegrationError(
+        413,
+        'audio_size_limit_exceeded',
+        'The completed audio file exceeds the room upload limit.',
+      );
+    }
+
+    const audio = await fetchTuneFetcherAudio(operation.jobId, maximumBytes);
+    if (audio.length !== metadata.size_bytes) {
+      throw new MusicIntegrationError(
+        502,
+        'audio_size_mismatch',
+        'The downloaded audio did not match its validated file size.',
+      );
+    }
+
+    const currentRoom = rooms.get(operation.roomCode);
+    if (!currentRoom) {
+      operation.status = 'cancelled';
+      operation.updatedAt = Date.now();
+      return operation;
+    }
+    const currentRoomBytes = currentRoom.tracks.reduce((sum, track) => sum + track.size, 0);
+    if (audio.length > Math.min(MAX_TRACK_BYTES, MAX_ROOM_BYTES - currentRoomBytes)) {
+      throw new MusicIntegrationError(
+        413,
+        'audio_size_limit_exceeded',
+        'The completed audio file exceeds the room upload limit.',
+      );
+    }
+
+    const track = createTrack(currentRoom, audio, 'audio/mpeg', operation.trackName);
+    const selectAsInitialTrack = !currentRoom.playback?.trackId;
+    if (selectAsInitialTrack) {
+      currentRoom.playback = {
+        status: 'paused',
+        trackId: track.id,
+        trackPositionSeconds: 0,
+        serverTimeToExecute: Date.now(),
+      };
+    }
+    broadcast(currentRoom, { type: 'track-added', track });
+    if (selectAsInitialTrack) broadcast(currentRoom, { type: 'track-selected', trackId: track.id });
+
+    operation.status = 'completed';
+    operation.progress = 100;
+    operation.track = track;
+    operation.error = null;
+    operation.updatedAt = Date.now();
+    return operation;
+  })();
+
+  operation.pollPromise = currentPromise;
+  try {
+    return await currentPromise;
+  } catch (error) {
+    if (error instanceof MusicIntegrationError && error.retryable) {
+      operation.message = error.message;
+      operation.updatedAt = Date.now();
+      return operation;
+    }
+    musicImportError(operation, error);
+    return operation;
+  } finally {
+    if (operation.pollPromise === currentPromise) operation.pollPromise = null;
+  }
 }
 
 async function handleHttp(request, response) {
@@ -411,62 +836,177 @@ async function handleHttp(request, response) {
       json(response, 403, { error: 'host_authorization_required' }, origin);
       return;
     }
-    if (!process.env.PROVIDER_URL) {
-      json(response, 503, { error: 'music_provider_not_configured', message: 'Set PROVIDER_URL to enable provider search and streaming.' }, origin);
+    if (!tuneFetcherIsConfigured()) {
+      json(response, 503, {
+        error: 'tune_fetcher_not_configured',
+        message: 'Configure TUNE_FETCHER_URL and TUNE_FETCHER_SERVICE_TOKEN on the room service.',
+      }, origin);
       return;
     }
+
     const body = await readLimitedBody(request, 16 * 1024);
-    const data = JSON.parse(body.toString('utf8'));
+    let data;
+    try {
+      data = JSON.parse(body.toString('utf8'));
+    } catch {
+      json(response, 400, { error: 'invalid_json', message: 'The request body must be valid JSON.' }, origin);
+      return;
+    }
+
     const trackId = Number(data.trackId);
     if (!Number.isSafeInteger(trackId) || trackId <= 0) {
       json(response, 400, { error: 'invalid_track_id' }, origin);
       return;
     }
-    const providerUrl = new URL('/api/track', process.env.PROVIDER_URL);
-    providerUrl.searchParams.set('id', String(trackId));
-    const providerResponse = await fetch(providerUrl);
-    if (!providerResponse.ok) {
-      json(response, 502, { error: 'provider_track_failed', message: 'The music provider could not resolve this track.' }, origin);
+    if (data.authorizedUse !== true) {
+      json(response, 400, {
+        error: 'authorized_use_required',
+        message: 'Confirm that you own or have permission to download and process this audio.',
+      }, origin);
       return;
     }
-    const providerData = await providerResponse.json();
-    const streamUrl = providerData?.data?.url ?? providerData?.url;
-    if (typeof streamUrl !== 'string') {
-      json(response, 502, { error: 'provider_stream_missing' }, origin);
+    if (data.confirmProbable !== undefined && typeof data.confirmProbable !== 'boolean') {
+      json(response, 400, { error: 'invalid_confirmation' }, origin);
       return;
     }
-    const audioResponse = await fetch(streamUrl);
-    if (!audioResponse.ok) {
-      json(response, 502, { error: 'provider_download_failed' }, origin);
+
+    const idempotencyKey = String(request.headers['idempotency-key'] ?? '');
+    if (!IDEMPOTENCY_KEY_PATTERN.test(idempotencyKey)) {
+      json(response, 400, {
+        error: 'idempotency_key_required',
+        message: 'Send a valid Idempotency-Key header when adding a music result.',
+      }, origin);
       return;
     }
-    const audio = Buffer.from(await audioResponse.arrayBuffer());
-    const used = room.tracks.reduce((sum, track) => sum + track.size, 0);
-    if (!audio.length || audio.length > MAX_TRACK_BYTES || used + audio.length > MAX_ROOM_BYTES) {
-      json(response, 413, { error: 'provider_audio_size_invalid' }, origin);
+
+    pruneMusicImports();
+    const trackName = String(data.trackName ?? ('Track ' + trackId))
+      .replace(/[\/\\\u0000-\u001f]/g, ' ')
+      .trim()
+      .slice(0, 140) || ('Track ' + trackId);
+    const confirmProbable = data.confirmProbable === true;
+    const idempotencyScope = roomCode + ':' + idempotencyKey;
+    const fingerprint = JSON.stringify([trackId, trackName, confirmProbable, data.authorizedUse]);
+    const existingImportId = musicImportKeys.get(idempotencyScope);
+    if (existingImportId) {
+      const existing = musicImports.get(existingImportId);
+      if (existing) {
+        if (existing.fingerprint !== fingerprint) {
+          json(response, 409, {
+            error: 'idempotency_key_reused',
+            message: 'This Idempotency-Key was already used with a different request.',
+          }, origin);
+          return;
+        }
+        json(response, 202, {
+          ...musicImportSnapshot(existing),
+          statusUrl: '/music/status/' + roomCode + '/' + existing.importId,
+        }, origin);
+        return;
+      }
+      musicImportKeys.delete(idempotencyScope);
+    }
+
+    const activeImports = Array.from(musicImports.values()).filter((item) =>
+      item.roomCode === roomCode && ['queued', 'running'].includes(item.status));
+    if (activeImports.length >= MAX_ACTIVE_MUSIC_IMPORTS_PER_ROOM) {
+      json(response, 429, {
+        error: 'music_import_limit_reached',
+        message: 'This room already has several tracks processing. Wait for one to finish.',
+      }, origin);
       return;
     }
-    const contentType = audioResponse.headers.get('content-type')?.split(';')[0] || 'audio/mpeg';
-    const name = String(data.trackName ?? ('Track ' + trackId)).slice(0, 140);
-    const track = createTrack(room, audio, contentType, name);
-    const selectAsInitialTrack = !room.playback?.trackId;
-    if (selectAsInitialTrack) {
-      room.playback = {
-        status: 'paused',
-        trackId: track.id,
-        trackPositionSeconds: 0,
-        serverTimeToExecute: Date.now(),
-      };
+
+    let job;
+    try {
+      job = await tuneFetcherJson('/v1/downloads', {
+        method: 'POST',
+        idempotencyKey,
+        body: {
+          result_id: trackId,
+          format: 'mp3',
+          confirm_probable: confirmProbable,
+          authorized_use: true,
+        },
+      });
+    } catch (error) {
+      const failure = error instanceof MusicIntegrationError
+        ? error
+        : new MusicIntegrationError(502, 'tune_fetcher_unavailable', 'Tune Fetcher is temporarily unavailable.', true);
+      json(response, failure.status, { error: failure.code, message: failure.message }, origin);
+      return;
     }
-    broadcast(room, { type: 'track-added', track });
-    if (selectAsInitialTrack) broadcast(room, { type: 'track-selected', trackId: track.id });
-    json(response, 201, { track }, origin);
+
+    if (
+      typeof job.job_id !== 'string'
+      || !TUNE_FETCHER_JOB_ID_PATTERN.test(job.job_id)
+      || !['queued', 'running', 'completed'].includes(job.status)
+    ) {
+      json(response, 502, {
+        error: 'invalid_download_job',
+        message: 'Tune Fetcher returned an invalid download job.',
+      }, origin);
+      return;
+    }
+
+    const importId = randomUUID();
+    const operation = {
+      importId,
+      idempotencyScope,
+      fingerprint,
+      roomCode,
+      jobId: job.job_id,
+      trackName,
+      status: job.status === 'completed' ? 'running' : job.status,
+      progress: Number.isInteger(job.progress) ? job.progress : null,
+      createdAt: Date.now(),
+      updatedAt: Date.now(),
+      track: null,
+      error: null,
+      pollPromise: null,
+    };
+    musicImports.set(importId, operation);
+    musicImportKeys.set(idempotencyScope, importId);
+    json(response, 202, {
+      ...musicImportSnapshot(operation),
+      statusUrl: '/music/status/' + roomCode + '/' + importId,
+    }, origin);
+    return;
+  }
+
+  const musicStatusMatch = /^\/music\/status\/([A-Z2-9]{8})\/([0-9a-f-]{36})$/i.exec(url.pathname);
+  if (request.method === 'GET' && musicStatusMatch) {
+    const roomCode = musicStatusMatch[1].toUpperCase();
+    const importId = musicStatusMatch[2].toLowerCase();
+    if (!MUSIC_IMPORT_ID_PATTERN.test(importId)) {
+      json(response, 404, { error: 'music_import_not_found', message: 'This music import was not found or has expired.' }, origin);
+      return;
+    }
+    const room = rooms.get(roomCode);
+    const auth = String(request.headers.authorization ?? '').replace(/^Bearer\s+/i, '');
+    if (!room || auth.length < 24 || auth !== room.hostToken) {
+      json(response, 403, { error: 'host_authorization_required' }, origin);
+      return;
+    }
+
+    pruneMusicImports();
+    const operation = musicImports.get(importId);
+    if (!operation || operation.roomCode !== roomCode) {
+      json(response, 404, { error: 'music_import_not_found', message: 'This music import was not found or has expired.' }, origin);
+      return;
+    }
+
+    if (['queued', 'running'].includes(operation.status)) await refreshMusicImport(operation);
+    json(response, 200, musicImportSnapshot(operation), origin);
     return;
   }
 
   if (request.method === 'GET' && url.pathname === '/music/search') {
-    if (!process.env.PROVIDER_URL) {
-      json(response, 503, { error: 'music_provider_not_configured', message: 'Set PROVIDER_URL to enable provider search and streaming.' }, origin);
+    if (!tuneFetcherIsConfigured()) {
+      json(response, 503, {
+        error: 'tune_fetcher_not_configured',
+        message: 'Configure TUNE_FETCHER_URL and TUNE_FETCHER_SERVICE_TOKEN on the room service.',
+      }, origin);
       return;
     }
     const query = (url.searchParams.get('q') ?? '').trim().slice(0, 120);
@@ -474,19 +1014,42 @@ async function handleHttp(request, response) {
       json(response, 400, { error: 'query_required' }, origin);
       return;
     }
-    const upstream = new URL('/api/search', process.env.PROVIDER_URL);
-    upstream.searchParams.set('q', query);
-    upstream.searchParams.set('offset', String(Math.max(0, Number(url.searchParams.get('offset') ?? 0) || 0)));
-    const responseFromProvider = await fetch(upstream);
-    const payload = await responseFromProvider.text();
-    response.writeHead(responseFromProvider.status, {
-      'content-type': responseFromProvider.headers.get('content-type') ?? 'application/json',
-      'cache-control': 'no-store',
-      ...corsHeaders(origin),
-    });
-    response.end(payload);
+    const offset = Number(url.searchParams.get('offset') ?? 0);
+    const limit = Number(url.searchParams.get('limit') ?? 10);
+    if (!Number.isSafeInteger(offset) || offset < 0 || offset > 10_000
+      || !Number.isSafeInteger(limit) || limit < 1 || limit > 50 || offset % limit !== 0) {
+      json(response, 400, {
+        error: 'invalid_pagination',
+        message: 'Search offset and limit are invalid. Offset must align to the result limit.',
+      }, origin);
+      return;
+    }
+
+    const upstreamUrl = new URL('/api/search', TUNE_FETCHER_URL);
+    upstreamUrl.searchParams.set('q', query);
+    upstreamUrl.searchParams.set('offset', String(offset));
+    upstreamUrl.searchParams.set('limit', String(limit));
+    try {
+      const upstream = await fetch(upstreamUrl, {
+        headers: tuneFetcherHeaders(),
+        signal: AbortSignal.timeout(TUNE_FETCHER_REQUEST_TIMEOUT_MS),
+      });
+      const payload = await upstream.text();
+      response.writeHead(upstream.status, {
+        'content-type': upstream.headers.get('content-type') ?? 'application/json',
+        'cache-control': 'no-store',
+        ...corsHeaders(origin),
+      });
+      response.end(payload);
+    } catch {
+      json(response, 502, {
+        error: 'tune_fetcher_unavailable',
+        message: 'Music search is temporarily unavailable. Try again.',
+      }, origin);
+    }
     return;
   }
+
 
   json(response, 404, { error: 'not_found' }, origin);
 }
