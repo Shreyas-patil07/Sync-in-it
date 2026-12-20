@@ -699,7 +699,7 @@ export default function BeatSyncRoom() {
     setBusy(true);
     setError('');
     setStatus('Starting audio preparation…');
-    const idempotencyKey = crypto.randomUUID().replaceAll('-', '');
+    const idempotencyKey = crypto.randomUUID().replace(/-/g, '');
 
     const startImport = async (confirmProbable: boolean) => {
       const response = await fetch(SIGNALING_HTTP + '/music/add/' + roomCode, {
