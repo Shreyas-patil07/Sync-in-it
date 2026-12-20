@@ -1,0 +1,84 @@
+# SPDX-License-Identifier: Apache-2.0
+name: Native iOS
+
+on:
+  pull_request:
+    paths:
+      - "mobile/ios/**"
+      - "protocol/native-v1.md"
+      - ".github/workflows/native-ios.yml"
+  push:
+    branches:
+      - main
+      - "feature/**"
+      - "fix/**"
+      - "release/**"
+    paths:
+      - "mobile/ios/**"
+      - "protocol/native-v1.md"
+      - ".github/workflows/native-ios.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: native-ios-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  ios-build-and-test:
+    name: iOS build and protocol tests
+    runs-on: macos-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: mobile/ios
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Install XcodeGen
+        run: |
+          if ! command -v xcodegen >/dev/null 2>&1; then
+            brew install xcodegen
+          fi
+          xcodegen --version
+
+      - name: Generate Xcode project
+        run: xcodegen generate --spec project.yml
+
+      - name: Show Xcode toolchain
+        run: |
+          xcodebuild -version
+          swift --version
+
+      - name: Build for iOS Simulator
+        run: |
+          xcodebuild \
+            -project SyncInIt.xcodeproj \
+            -scheme SyncInIt \
+            -destination 'generic/platform=iOS Simulator' \
+            CODE_SIGNING_ALLOWED=NO \
+            build
+
+      - name: Run unit tests on an available iPhone simulator
+        run: |
+          SIMULATOR_ID="$(xcrun simctl list devices available --json | python3 -c '
+          import json, sys
+          payload = json.load(sys.stdin)
+          devices = [
+              device
+              for runtime_devices in payload.get("devices", {}).values()
+              for device in runtime_devices
+              if device.get("isAvailable") and device.get("name", "").startswith("iPhone")
+          ]
+          if not devices:
+              raise SystemExit("No available iPhone simulator was found.")
+          print(devices[0]["udid"])
+          ')"
+          xcodebuild \
+            -project SyncInIt.xcodeproj \
+            -scheme SyncInIt \
+            -destination "platform=iOS Simulator,id=${SIMULATOR_ID}" \
+            CODE_SIGNING_ALLOWED=NO \
+            test
