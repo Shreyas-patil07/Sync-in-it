@@ -20,7 +20,7 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.syncinit.ios
-        PRODUCT_NAME: "Sync In It"
+        PRODUCT_NAME: SyncInIt
         PRODUCT_MODULE_NAME: SyncInIt
         SWIFT_VERSION: "6.0"
         GENERATE_INFOPLIST_FILE: YES
