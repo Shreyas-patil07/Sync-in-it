@@ -13,7 +13,7 @@ struct QRScannerView: UIViewControllerRepresentable {
     func updateUIViewController(_ controller: QRScannerController, context: Context) {}
 }
 
-final class QRScannerController: UIViewController, AVCaptureMetadataOutputObjectsDelegate {
+final class QRScannerController: UIViewController, @preconcurrency AVCaptureMetadataOutputObjectsDelegate {
     private let captureSession = AVCaptureSession()
     private let previewLayer = AVCaptureVideoPreviewLayer()
     private let onCode: (String) -> Void
