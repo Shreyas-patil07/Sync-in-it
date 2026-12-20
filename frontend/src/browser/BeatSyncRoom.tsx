@@ -677,29 +677,116 @@ export default function BeatSyncRoom() {
   }, []);
 
   const addMusicResult = useCallback(async (item: Record<string, unknown>) => {
-    if (roleRef.current !== 'host' || !roomCodeRef.current || !hostTokenRef.current) {
-      setError('Only the Host can add provider tracks to the shared queue.');
+    const roomCode = roomCodeRef.current;
+    const hostToken = hostTokenRef.current;
+    if (roleRef.current !== 'host' || !roomCode || !hostToken) {
+      setError('Only the Host can add tracks to the shared queue.');
       return;
     }
+
     const trackId = Number(item.id ?? item.trackId);
     if (!Number.isSafeInteger(trackId) || trackId <= 0) {
-      setError('This search result does not contain a valid provider track ID.');
+      setError('This search result does not contain a valid Tune Fetcher result ID.');
       return;
     }
+
+    const trackName = String(item.title ?? item.name ?? ('Track ' + trackId)).slice(0, 140);
+    const authorizedUse = window.confirm(
+      'Only continue if you own this recording or have permission to download and process its audio. Do you confirm?',
+    );
+    if (!authorizedUse) return;
+
     setBusy(true);
-    try {
-      const response = await fetch(SIGNALING_HTTP + '/music/add/' + roomCodeRef.current, {
+    setError('');
+    setStatus('Starting audio preparation…');
+    const idempotencyKey = crypto.randomUUID().replaceAll('-', '');
+
+    const startImport = async (confirmProbable: boolean) => {
+      const response = await fetch(SIGNALING_HTTP + '/music/add/' + roomCode, {
         method: 'POST',
-        headers: { authorization: 'Bearer ' + hostTokenRef.current, 'content-type': 'application/json' },
-        body: JSON.stringify({ trackId, trackName: String(item.title ?? item.name ?? ('Track ' + trackId)) }),
+        headers: {
+          authorization: 'Bearer ' + hostToken,
+          'content-type': 'application/json',
+          'idempotency-key': idempotencyKey,
+        },
+        body: JSON.stringify({ trackId, trackName, authorizedUse: true, confirmProbable }),
       });
-      const payload = await response.json() as { track?: Track; message?: string; error?: string };
-      if (!response.ok || !payload.track) throw new Error(payload.message ?? payload.error ?? 'Could not add this provider track.');
-      setTracks((current) => current.some((track) => track.id === payload.track!.id) ? current : [...current, payload.track!]);
-      setSelectedTrackId(payload.track.id);
-      void loadTrackRef.current(payload.track);
-    } catch (cause) { setError(errorMessage(cause)); }
-    finally { setBusy(false); }
+      const payload = await response.json() as Record<string, unknown>;
+      return { response, payload };
+    };
+
+    try {
+      let started = await startImport(false);
+      if (
+        started.response.status === 409
+        && started.payload.error === 'recording_confirmation_required'
+      ) {
+        const confirmed = window.confirm(
+          'The music matcher found a probable rather than strong match. Continue with this candidate?',
+        );
+        if (!confirmed) {
+          setStatus('Import cancelled. Choose another search result.');
+          return;
+        }
+        started = await startImport(true);
+      }
+
+      const initialError = started.payload.error;
+      if (typeof initialError === 'string' && !started.response.ok) {
+        throw new Error(String(started.payload.message ?? initialError));
+      }
+      if (!started.response.ok) {
+        throw new Error(String(started.payload.message ?? 'Could not start this music import.'));
+      }
+
+      const importId = started.payload.importId;
+      const statusUrl = started.payload.statusUrl;
+      if (typeof importId !== 'string' || typeof statusUrl !== 'string') {
+        throw new Error('The room service returned an invalid music import reference.');
+      }
+
+      setStatus('Preparing ' + trackName + '…');
+      const deadline = Date.now() + 32 * 60 * 1000;
+      while (Date.now() < deadline) {
+        const response = await fetch(SIGNALING_HTTP + statusUrl, {
+          headers: { authorization: 'Bearer ' + hostToken },
+          cache: 'no-store',
+        });
+        const payload = await response.json() as Record<string, unknown>;
+        if (!response.ok) {
+          throw new Error(String(payload.message ?? payload.error ?? 'Could not check the music import status.'));
+        }
+
+        if (payload.status === 'completed' && payload.track && typeof payload.track === 'object') {
+          const track = payload.track as Track;
+          setTracks((current) => current.some((entry) => entry.id === track.id) ? current : [...current, track]);
+          setSelectedTrackId(track.id);
+          void loadTrackRef.current(track);
+          setStatus('Added ' + track.name + ' to the shared queue.');
+          return;
+        }
+
+        if (payload.status === 'failed' || payload.status === 'cancelled') {
+          const details = payload.error && typeof payload.error === 'object'
+            ? payload.error as { message?: string }
+            : undefined;
+          throw new Error(details?.message ?? 'The audio could not be added to the shared queue.');
+        }
+
+        const progress = typeof payload.progress === 'number' && Number.isFinite(payload.progress)
+          ? ' (' + Math.round(payload.progress) + '%)'
+          : '';
+        setStatus('Preparing ' + trackName + progress + '…');
+        await new Promise((resolve) => window.setTimeout(resolve, 1800));
+      }
+
+      throw new Error('Audio preparation is taking too long. Check the room again before retrying.');
+    } catch (cause) {
+      setError(errorMessage(cause));
+      setStatus('');
+    } finally {
+      setBusy(false);
+    }
   }, []);
 
   const searchMusic = useCallback(async () => {
@@ -1027,10 +1114,10 @@ export default function BeatSyncRoom() {
                 )}
 
                 <div className="browser-room-section">
-                  <div className="browser-section-title"><span>MUSIC SEARCH</span><h2>Search a configured provider.</h2><p>Provider search is optional; configure PROVIDER_URL on the room service to enable it.</p></div>
+                  <div className="browser-section-title"><span>MUSIC SEARCH</span><h2>Find a track to add.</h2><p>Search by song title or artist. Audio is prepared in the background before it enters the room queue.</p></div>
                   <div className="bs-search"><input type="search" className="browser-text-input" aria-label="Search music by title or artist" value={searchQuery} onChange={(event) => setSearchQuery(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter' && !searchBusy) void searchMusic(); }} placeholder="Search title or artist" /><button className="button button-secondary" disabled={searchBusy || !searchQuery.trim()} onClick={() => void searchMusic()}>{searchBusy ? 'Searching…' : 'Search'}</button></div>
                   {searchUnavailable && <p className="browser-inline-note">{searchUnavailable}</p>}
-                  {searchResults.map((item, index) => <div className="bs-search-result" key={String(item.id ?? index)}><span><strong>{String(item.title ?? item.name ?? 'Track')}</strong><small>{String((item.performer as { name?: string } | undefined)?.name ?? item.artist ?? item.artists ?? '')}</small></span><button className="button button-quiet" disabled={role !== 'host' || busy} onClick={() => void addMusicResult(item)}>Add to queue</button></div>)}
+                  {searchResults.map((item, index) => <div className="bs-search-result" key={String(item.id ?? index)}><span><strong>{String(item.title ?? item.name ?? 'Track')}</strong><small>{String((item.performer as { name?: string } | undefined)?.name ?? item.artist ?? item.artists ?? '')}</small></span><button className="button button-quiet" disabled={role !== 'host' || busy} onClick={() => void addMusicResult(item)}>{busy ? "Preparing…" : "Add to queue"}</button></div>)}
                 </div>
 
                 <div className="browser-room-section">
