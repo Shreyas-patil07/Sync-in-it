@@ -88,7 +88,7 @@ final class NativeAudioEngine {
         let delay = max(0, delaySeconds)
         Task { [weak self] in
             if delay > 0 {
-                try? await Task.sleep(for: .seconds(delay))
+                try? await Task.sleep(for: .milliseconds(Int64(delay * 1_000)))
             }
             self?.player.pause()
         }
