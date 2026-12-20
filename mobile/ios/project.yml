@@ -1,0 +1,66 @@
+name: SyncInIt
+options:
+  bundleIdPrefix: com.syncinit
+  deploymentTarget:
+    iOS: "17.0"
+  createIntermediateGroups: true
+  groupSortPosition: top
+
+targets:
+  SyncInIt:
+    type: application
+    platform: iOS
+    sources:
+      - path: SyncInIt
+        excludes:
+          - Resources/**
+    resources:
+      - path: SyncInIt/Resources/Fonts
+      - path: SyncInIt/Resources/Assets.xcassets
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.syncinit.ios
+        PRODUCT_NAME: "Sync In It"
+        SWIFT_VERSION: "6.0"
+        GENERATE_INFOPLIST_FILE: YES
+        TARGETED_DEVICE_FAMILY: "1,2"
+        SUPPORTS_MACCATALYST: NO
+        ENABLE_PREVIEWS: YES
+        SWIFT_EMIT_LOC_STRINGS: YES
+    info:
+      path: SyncInIt/Info.plist
+      properties:
+        CFBundleDisplayName: "Sync In It"
+        NSCameraUsageDescription: "Sync In It uses the camera to scan a room QR code and join a listening session."
+        UIBackgroundModes:
+          - audio
+        UIAppFonts:
+          - Fonts/Geist-Regular.ttf
+          - Fonts/Geist-Medium.ttf
+          - Fonts/Geist-SemiBold.ttf
+          - Fonts/Geist-Bold.ttf
+          - Fonts/GeistMono-Regular.ttf
+        UILaunchScreen: {}
+        UIApplicationSupportsIndirectInputEvents: true
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        UISupportedInterfaceOrientations~ipad:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationPortraitUpsideDown
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+
+  SyncInItTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - path: Tests
+    dependencies:
+      - target: SyncInIt
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.syncinit.ios.tests
+        SWIFT_VERSION: "6.0"
+        GENERATE_INFOPLIST_FILE: YES
