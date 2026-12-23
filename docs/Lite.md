@@ -21,13 +21,18 @@ The canonical product route is now **`/lite`**. The previous `/browser` route pe
 - Per-device timing nudge, local output volume and low-pass filtering.
 - Virtual listening point and per-device spatial gain/stereo pan.
 - Shared metronome settings and local LRC lyric loading with playback-position display.
-- Tune Fetcher-backed music search and asynchronous authorized MP3 imports. The room service keeps the API token server-side, polls job status, then adds the completed file through the existing shared-queue path.
+- Tune Fetcher-backed metadata discovery and manual imports. The Host locates a source, obtains an authorized local audio/video file and selects it; the room service converts it to MP3 and adds it to the shared queue. Jamendo remains available for artist-approved downloads.
 
 The upstream BeatSync implementation is MIT-licensed. Its license and copyright notice are retained in `licenses/BEATSYNC-MIT.txt`.
 
 ## Architecture
 
-The Host browser can upload a local audio file or select a Tune Fetcher search result. For a Tune Fetcher result, the room service starts an asynchronous download job, polls its status, retrieves and validates the completed MP3, then stores the encoded audio file and shares its URL with room members. Each Speaker downloads and decodes the same file locally. All clients use a clock fit, report decode readiness, and schedule local Web Audio playback against one future server timestamp.
+The Host browser can upload local audio or choose Song discovery (Tune Fetcher metadata) or Jamendo downloads. Song discovery searches titles and artists; its Find source link opens a YouTube Music search and does not download or assert that the recording is playable. The Host selects a local file they have permission to share, confirms authorized use and imports it under the chosen catalog title and artist. The room server uses FFprobe and FFmpeg on the uploaded bytes only, strips original embedded metadata, tags the resulting MP3 with the selected title and artist, and adds the MP3 to the existing queue. Audio identity is user-confirmed, not fingerprint-verified. Jamendo adds only artist-approved downloads via its existing flow. Each Speaker downloads and decodes the same file locally. All clients use a clock fit, report decode readiness, and schedule local Web Audio playback against one future server timestamp.
+
+### Manual import HTTP contract
+
+- `GET /music/catalog/search/{roomCode}?q=...`: Host bearer token; metadata results only, no download job. 20 results per request.
+- `POST /music/manual/import/{roomCode}`: Host bearer token, binary local audio/video file body, `X-Authorized-Use: true`, URL-encoded `X-Track-Title` and optional `X-Track-Artist`. Returns `201 { track }` after conversion. Input limit 40 MiB, duration at most 10 minutes, one conversion at a time per room-server process; the existing queue's count and byte limits still apply. Invalid or unsupported files, room closure, conversion failure/timeout, and authorization errors do not create a queue item. No remote URLs, playlists or remote media-fetching endpoints are used for this workflow.
 
 Audio is shared-source, not live Host-to-Speaker RTP. The room service stores the uploaded encoded file. Each device downloads the same URL, decodes it to an AudioBuffer, and reports `track-ready`. The server waits for all current room members, then broadcasts one future execution timestamp. Each browser maps that timestamp through its NTP-style clock offset and AudioContext output timestamp, then schedules an AudioBufferSourceNode locally. WebSocket carries room state, clock probes, playback commands and chat; HTTP carries uploads and audio downloads.
 
@@ -41,6 +46,7 @@ The primary Render service **Sync-in-it** runs the Node room server:
 - Build command: `cd browser-signaling && npm install --omit=dev`.
 - Start command: `cd browser-signaling && npm start`.
 - Health check: `/healthz`.
+- Runtime requires `ffmpeg` (with libmp3lame) and `ffprobe` on PATH. Render's native runtime provides FFmpeg; optional `FFMPEG_PATH` and `FFPROBE_PATH` override the executables for local testing.
 
 The frontend is deployed on Vercel. Lite uses `wss://sync-in-it.onrender.com/signal` by default. Set Vercel's build-time `VITE_SIGNALING_URL` only when intentionally overriding the room-service endpoint.
 
@@ -77,7 +83,8 @@ The signaling tests cover Jamendo permission, MP3 signature and redirect validat
 ## Operational limitations
 
 - Uploaded audio and room state currently live in the signaling process's memory. Render Free can suspend an idle service, and restarts/redeployments erase rooms and uploaded tracks. A production persistent setup should store media in Cloudflare R2 or another S3-compatible object store.
-- Jamendo music search/import requires a reachable Tune Fetcher service with Jamendo configured and a matching service bearer token. The host chooses a result and confirms authorized use; the room service rechecks the artist download permission, downloads the official MP3 into the temporary room buffer, and serves it only for synchronized playback. No persistent Jamendo cache or offline library is created. Artist, provider, source page and individual licence are shown in the queue. Commercial use requires appropriate Jamendo clearance. The legacy Tune Fetcher worker route remains available separately but Lite no longer selects it for music search. Search and download credentials remain server-side.
+- Jamendo music search/import requires a reachable Tune Fetcher service with Jamendo configured and a matching service bearer token. The host chooses a result and confirms authorized use; the room service rechecks the artist download permission, downloads the official MP3 into the temporary room buffer, and serves it only for synchronized playback. No persistent Jamendo cache or offline library is created. Artist, provider, source page and individual licence are shown in the queue. Commercial use requires appropriate Jamendo clearance. The legacy Tune Fetcher worker route remains separate; the Song discovery UI never creates automated download jobs. Search and download credentials remain server-side.
+- Song discovery is metadata only. Manual file acquisition requires user action and appropriate rights; YouTube offline playback files are not transferable audio files. Browser file selection is explicit. Conversion on the free instance may take time or return a busy/timeout error; raw input and temporary output are removed after conversion, and only the resulting MP3 is held for the active room.
 - Each device decodes and plays locally. This avoids Host upload streaming, but browsers, operating systems, DACs and speakers have different output paths. NTP scheduling aligns the target start time; it does not guarantee sample-accurate acoustic synchronization.
 - No microphone-based acoustic calibration or automatic long-duration drift controller is implemented. Measure real skew with simultaneous recordings from at least two physical devices before claiming a specific synchronization tolerance.
 - Direct file delivery works across ordinary HTTPS networks; no TURN server is needed for the audio plane because it no longer uses peer-to-peer WebRTC.

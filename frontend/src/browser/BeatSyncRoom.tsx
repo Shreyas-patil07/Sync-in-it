@@ -45,6 +45,14 @@ const SIGNALING_URL = ((import.meta.env.VITE_SIGNALING_URL as string | undefined
   'wss://sync-in-it.onrender.com/signal');
 const SIGNALING_HTTP = new URL(SIGNALING_URL.replace(/^ws:/, 'http:').replace(/^wss:/, 'https:')).origin;
 const MAX_QUEUE_FILES = 30;
+const MAX_MANUAL_FILE_BYTES = 40 * 1024 * 1024;
+type SearchMode = 'catalog' | 'jamendo';
+
+function catalogSourceUrl(item: Record<string, unknown>) {
+  const url = new URL('https://music.youtube.com/search');
+  url.searchParams.set('q', [item.title, item.artist].filter(Boolean).join(' '));
+  return url.href;
+}
 
 function formatTime(seconds: number) {
   if (!Number.isFinite(seconds) || seconds < 0) return '0:00';
@@ -112,9 +120,14 @@ export default function BeatSyncRoom() {
   const [shuffle, setShuffle] = useState(false);
   const [repeat, setRepeat] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
+  const [searchMode, setSearchMode] = useState<SearchMode>('catalog');
   const [searchResults, setSearchResults] = useState<Array<Record<string, unknown>>>([]);
   const [searchBusy, setSearchBusy] = useState(false);
   const [searchUnavailable, setSearchUnavailable] = useState('');
+  const manualFileRef = useRef<HTMLInputElement | null>(null);
+  const manualSelectionRef = useRef<{ item: Record<string, unknown>; roomCode: string; hostToken: string } | null>(null);
+  const manualAbortRef = useRef<AbortController | null>(null);
+  const searchAbortRef = useRef<AbortController | null>(null);
   const [metronomeEnabled, setMetronomeEnabled] = useState(false);
   const [metronomeBpm, setMetronomeBpm] = useState(120);
   const [metronomeStartAt, setMetronomeStartAt] = useState<number | null>(null);
@@ -717,30 +730,93 @@ export default function BeatSyncRoom() {
     } finally { setBusy(false); }
   }, []);
 
+  const importManualFile = useCallback(async (file: File, selection: NonNullable<typeof manualSelectionRef.current>) => {
+    const { item, roomCode, hostToken } = selection;
+    if (roleRef.current !== 'host' || roomCodeRef.current !== roomCode || hostTokenRef.current !== hostToken || manualAbortRef.current) return;
+    if (!file.size || file.size > MAX_MANUAL_FILE_BYTES) {
+      setError('Choose a non-empty audio or video file up to 40 MB.');
+      return;
+    }
+    const title = String(item.title ?? '').trim();
+    const artist = String(item.artist ?? '').trim();
+    if (!title) return;
+    if (!window.confirm('Confirm you are authorized to upload and share this file, and that it corresponds to ' + title + (artist ? ' by ' + artist : '') + '.')) return;
+    const controller = new AbortController();
+    manualAbortRef.current = controller;
+    setBusy(true);
+    setError('');
+    setStatus('Uploading and converting ' + title + '…');
+    try {
+      const response = await fetch(SIGNALING_HTTP + '/music/manual/import/' + roomCode, {
+        method: 'POST',
+        headers: {
+          authorization: 'Bearer ' + hostToken,
+          'content-type': file.type || 'application/octet-stream',
+          'x-track-title': encodeURIComponent(title),
+          'x-track-artist': encodeURIComponent(artist),
+          'x-authorized-use': 'true',
+        },
+        body: file,
+        signal: AbortSignal.any([controller.signal, AbortSignal.timeout(260_000)]),
+      });
+      const payload = await response.json() as { track?: Track; message?: string; error?: string };
+      if (roomCodeRef.current !== roomCode || hostTokenRef.current !== hostToken) return;
+      if (!response.ok || !payload.track) throw new Error(payload.message ?? payload.error ?? 'Manual import failed.');
+      const track = payload.track;
+      setTracks((current) => current.some((entry) => entry.id === track.id) ? current : [...current, track]);
+      setSelectedTrackId(track.id);
+      void loadTrackRef.current(track);
+      setStatus('Added ' + track.name + ' to the shared queue. Waiting for devices to decode it.');
+    } catch (cause) {
+      if (!controller.signal.aborted && roomCodeRef.current === roomCode && hostTokenRef.current === hostToken) {
+        setError(errorMessage(cause));
+        setStatus('');
+      }
+    } finally {
+      if (manualAbortRef.current === controller) {
+        manualAbortRef.current = null;
+        setBusy(false);
+      }
+    }
+  }, []);
+
+  const chooseManualFile = useCallback((item: Record<string, unknown>) => {
+    if (roleRef.current !== 'host' || !roomCodeRef.current || !hostTokenRef.current || manualAbortRef.current) return;
+    manualSelectionRef.current = { item, roomCode: roomCodeRef.current, hostToken: hostTokenRef.current };
+    manualFileRef.current?.click();
+  }, []);
+
   const searchMusic = useCallback(async () => {
     const query = searchQuery.trim();
     const roomCode = roomCodeRef.current;
     const hostToken = hostTokenRef.current;
-    if (!query || roleRef.current !== 'host' || !roomCode || !hostToken) return;
+    if (!query || roleRef.current !== 'host' || !roomCode || !hostToken || searchAbortRef.current) return;
+    const controller = new AbortController();
+    searchAbortRef.current = controller;
     setSearchBusy(true);
     setSearchUnavailable('');
     setSearchResults([]);
     try {
-      const response = await fetch(SIGNALING_HTTP + '/music/jamendo/search/' + roomCode + '?q=' + encodeURIComponent(query), {
+      const response = await fetch(SIGNALING_HTTP + '/music/' + searchMode + '/search/' + roomCode + '?q=' + encodeURIComponent(query), {
         headers: { authorization: 'Bearer ' + hostToken },
-        signal: AbortSignal.timeout(25_000),
+        signal: AbortSignal.any([controller.signal, AbortSignal.timeout(25_000)]),
         cache: 'no-store',
       });
       const payload = await response.json() as { items?: Array<Record<string, unknown>>; message?: string; error?: string };
       if (roomCodeRef.current !== roomCode || hostTokenRef.current !== hostToken) return;
-      if (!response.ok) throw new Error(payload.message ?? payload.error ?? 'Jamendo search is unavailable.');
+      if (!response.ok) throw new Error(payload.message ?? payload.error ?? 'Music search is unavailable.');
       const results = Array.isArray(payload.items) ? payload.items : [];
       setSearchResults(results.map((item) => ({ ...item, searchQuery: query })));
-      if (!results.length) setSearchUnavailable('No matching tracks on Jamendo. Try another title.');
+      if (!results.length) setSearchUnavailable('No matching tracks. Try another title or artist.');
     } catch (cause) {
-      if (roomCodeRef.current === roomCode) setSearchUnavailable(errorMessage(cause));
-    } finally { setSearchBusy(false); }
-  }, [searchQuery]);
+      if (!controller.signal.aborted && roomCodeRef.current === roomCode && hostTokenRef.current === hostToken) setSearchUnavailable(errorMessage(cause));
+    } finally {
+      if (searchAbortRef.current === controller) {
+        searchAbortRef.current = null;
+        setSearchBusy(false);
+      }
+    }
+  }, [searchQuery, searchMode]);
 
   const closeSession = useCallback((announce = true) => {
     userClosedRef.current = !announce;
@@ -768,6 +844,13 @@ export default function BeatSyncRoom() {
     setChat([]);
     setSearchResults([]);
     setSearchUnavailable('');
+    searchAbortRef.current?.abort();
+    searchAbortRef.current = null;
+    manualAbortRef.current?.abort();
+    manualAbortRef.current = null;
+    manualSelectionRef.current = null;
+    setSearchBusy(false);
+    setBusy(false);
     setRoomCode('');
     setHostToken('');
     setRole('idle');
@@ -940,10 +1023,10 @@ export default function BeatSyncRoom() {
                   <div className="browser-room-section">
                     <div className="browser-section-title"><span>UPLOAD TO SHARED QUEUE</span><h2>Make audio available to every device.</h2></div>
                     <label className="bs-upload">
-                      <input type="file" accept="audio/*" multiple onChange={(event) => { if (event.target.files?.length) void uploadFiles(event.target.files); event.currentTarget.value = ''; }} />
+                      <input type="file" accept="audio/*" disabled={busy} multiple onChange={(event) => { if (event.target.files?.length) void uploadFiles(event.target.files); event.currentTarget.value = ''; }} />
                       <strong>Choose audio files</strong><span>Up to {MAX_QUEUE_FILES} files in one selection · max 40 MB per track</span>
                     </label>
-                    {busy && <p className="browser-inline-note">Uploading…</p>}
+                    {busy && <p className="browser-inline-note">Preparing a track…</p>}
                   </div>
                 )}
 
@@ -997,6 +1080,7 @@ export default function BeatSyncRoom() {
                             <button className="button button-quiet" onClick={() => { void request('remove-track', { trackId: track.id }).catch((cause) => setError(errorMessage(cause))); }}>Remove</button>
                           </div>}
                           {track.provider === 'jamendo' && <small className="bs-track-credit">{track.artist} · <a href={track.sourcePageUrl} target="_blank" rel="noopener noreferrer">Jamendo</a> · <a href={track.licenseUrl} target="_blank" rel="noopener noreferrer">{track.license}</a></small>}
+                          {track.provider === 'manual' && <small className="bs-track-credit">{track.artist ? track.artist + ' · ' : ''}User-imported file</small>}
                         </div>;
                       })}
                     </div>
@@ -1050,10 +1134,28 @@ export default function BeatSyncRoom() {
                 )}
 
                 {role === 'host' && <div className="browser-room-section">
-                  <div className="browser-section-title"><span>MUSIC SEARCH</span><h2>Find a track on Jamendo.</h2><p>Search independent music by title. Tracks with artist-approved downloads can be added to your room.</p></div>
-                  <div className="bs-search"><input type="search" className="browser-text-input" aria-label="Search Jamendo by title" value={searchQuery} maxLength={120} onChange={(event) => setSearchQuery(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter' && !searchBusy) void searchMusic(); }} placeholder="Search song title" /><button className="button button-secondary" disabled={searchBusy || !searchQuery.trim()} onClick={() => void searchMusic()}>{searchBusy ? 'Searching…' : 'Search'}</button></div>
+                  <div className="browser-section-title"><span>MUSIC SEARCH</span><h2>Find a track.</h2><p>{searchMode === 'catalog' ? 'Discover songs, find a source, then import a file you have permission to share. Audio or video is converted to MP3 automatically.' : 'Search independent music with artist-approved downloads on Jamendo.'}</p></div>
+                  <div className="bs-search-modes" role="group" aria-label="Music search source">
+                    {(['catalog', 'jamendo'] as const).map((mode) => <button key={mode} type="button" aria-pressed={searchMode === mode} disabled={searchBusy || busy} className={'button button-secondary' + (searchMode === mode ? ' is-active' : '')} onClick={() => { if (mode !== searchMode) { setSearchMode(mode); setSearchResults([]); setSearchUnavailable(''); } }}>{mode === 'catalog' ? 'Song discovery' : 'Jamendo downloads'}</button>)}
+                  </div>
+                  <div className="bs-search"><input type="search" className="browser-text-input" aria-label="Search song title or artist" value={searchQuery} maxLength={120} disabled={searchBusy} onChange={(event) => setSearchQuery(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter' && !searchBusy) void searchMusic(); }} placeholder="Search song title or artist" /><button className="button button-secondary" disabled={searchBusy || !searchQuery.trim()} onClick={() => void searchMusic()}>{searchBusy ? 'Searching…' : 'Search'}</button></div>
+                  <input ref={manualFileRef} type="file" hidden accept="audio/*,video/*,.mp3,.m4a,.aac,.wav,.ogg,.opus,.flac,.mp4,.mkv,.webm,.mov" onChange={(event) => {
+                    const file = event.currentTarget.files?.[0];
+                    const selection = manualSelectionRef.current;
+                    event.currentTarget.value = '';
+                    manualSelectionRef.current = null;
+                    if (file && selection) void importManualFile(file, selection);
+                  }} />
                   {searchUnavailable && <p className="browser-inline-note">{searchUnavailable}</p>}
-                  {searchResults.map((item, index) => <div className="bs-search-result" key={String(item.id ?? index)}><span><strong>{String(item.title ?? 'Track')}</strong><small>{String(item.creator ?? '')} · <a href={String(item.source_page_url)} target="_blank" rel="noopener noreferrer">Jamendo</a> · <a href={String(item.license_url)} target="_blank" rel="noopener noreferrer">{String(item.license ?? '')}</a></small></span><button className="button button-quiet" disabled={busy || item.download_allowed !== true} onClick={() => void addMusicResult(item)}>{item.download_allowed !== true ? 'Download unavailable' : busy ? 'Downloading…' : 'Add to queue'}</button></div>)}
+                  {searchMode === 'catalog' && searchResults.length > 0 && <p className="browser-inline-note">Metadata only · Select an audio or video file (max 40 MB, 10 minutes). The chosen title and artist label your imported file; the recording is not verified by audio fingerprint.</p>}
+                  {searchResults.map((item, index) => <div className="bs-search-result" key={String(item.id ?? index) + ':' + index}>
+                    <span><strong>{String(item.title ?? 'Track')}</strong>{searchMode === 'jamendo'
+                      ? <small>{String(item.creator ?? '')} · <a href={String(item.source_page_url)} target="_blank" rel="noopener noreferrer">Jamendo</a> · <a href={String(item.license_url)} target="_blank" rel="noopener noreferrer">{String(item.license ?? '')}</a></small>
+                      : <small>{String(item.artist ?? '')}{typeof item.duration === 'number' ? ' · ' + formatTime(item.duration / 1000) : ''}</small>}</span>
+                    {searchMode === 'jamendo'
+                      ? <button className="button button-quiet" disabled={busy || item.download_allowed !== true} onClick={() => void addMusicResult(item)}>{item.download_allowed !== true ? 'Download unavailable' : busy ? 'Downloading…' : 'Add to queue'}</button>
+                      : <div className="bs-search-actions"><a className="button button-quiet" href={catalogSourceUrl(item)} target="_blank" rel="noopener noreferrer">Find source</a><button className="button button-secondary" disabled={busy} onClick={() => chooseManualFile(item)}>Import file</button></div>}
+                  </div>)}
                 </div>}
 
                 <div className="browser-room-section">

@@ -3,6 +3,7 @@ import { createServer } from 'node:http';
 import { randomBytes, randomInt, randomUUID } from 'node:crypto';
 import { WebSocket, WebSocketServer } from 'ws';
 import { fetchJamendoAudio, jamendoItem } from './jamendo.mjs';
+import { convertManualMedia, MediaConversionError, MAX_MANUAL_MEDIA_BYTES } from './manual-media.mjs';
 
 const PORT = Number(process.env.PORT ?? 8787);
 const HOST = '0.0.0.0';
@@ -33,6 +34,9 @@ const chatAttempts = new Map();
 const musicImports = new Map();
 const musicImportKeys = new Map();
 const jamendoAttempts = new Map();
+const catalogAttempts = new Map();
+const manualImportAttempts = new Map();
+let manualImportActive = false;
 
 function allowedOrigin(origin) {
   if (ALLOWED_ORIGINS.size > 0) return ALLOWED_ORIGINS.has(origin ?? '');
@@ -50,7 +54,7 @@ function corsHeaders(origin) {
   return {
     'access-control-allow-origin': permitted ? origin : 'null',
     'access-control-allow-methods': 'GET,HEAD,POST,OPTIONS',
-    'access-control-allow-headers': 'content-type,authorization,x-file-name,idempotency-key',
+    'access-control-allow-headers': 'content-type,authorization,x-file-name,idempotency-key,x-track-title,x-track-artist,x-authorized-use',
     'access-control-max-age': '600',
     vary: 'Origin',
   };
@@ -279,6 +283,8 @@ function removeRoom(code) {
   if (!room) return;
   cancelRoomMusicImports(code);
   jamendoAttempts.delete(code);
+  catalogAttempts.delete(code);
+  manualImportAttempts.delete(code);
   for (const track of room.tracks) audioObjects.delete(track.id);
   for (const socket of roomMembers(room)) {
     const client = clients.get(socket);
@@ -828,6 +834,135 @@ async function handleHttp(request, response) {
     broadcast(room, { type: 'track-added', track });
     if (selectAsInitialTrack) broadcast(room, { type: 'track-selected', trackId: track.id });
     json(response, 201, { track }, origin);
+    return;
+  }
+
+  const catalogMatch = /^\/music\/catalog\/search\/([A-Z2-9]{8})$/i.exec(url.pathname);
+  if (request.method === 'GET' && catalogMatch) {
+    const roomCode = catalogMatch[1].toUpperCase();
+    const room = rooms.get(roomCode);
+    const auth = String(request.headers.authorization ?? '').replace(/^Bearer\s+/i, '');
+    if (!room || auth.length < 24 || auth !== room.hostToken) {
+      json(response, 403, { error: 'host_authorization_required' }, origin);
+      return;
+    }
+    const query = (url.searchParams.get('q') ?? '').trim();
+    if (!query || query.length > 120) {
+      json(response, 400, { error: 'query_required', message: 'Enter a title or artist.' }, origin);
+      return;
+    }
+    if (!takeAttempt(catalogAttempts, roomCode, 20, 60_000)) {
+      json(response, 429, { error: 'search_rate_limited', message: 'Wait a minute before retrying.' }, origin);
+      return;
+    }
+    try {
+      const params = new URLSearchParams({ q: query, limit: '20', offset: '0' });
+      const payload = await tuneFetcherJson('/api/search?' + params);
+      if (!Array.isArray(payload?.data?.tracks?.items)) {
+        throw new MusicIntegrationError(502, 'invalid_catalog_response', 'Invalid music catalog response.');
+      }
+      // This path exposes metadata only. It never starts an upstream download.
+      const items = payload.data.tracks.items
+        .filter((item) => item && typeof item.title === 'string' && item.title.trim())
+        .slice(0, 20)
+        .map((item) => ({
+          id: String(item.id ?? '').slice(0, 40),
+          title: item.title.slice(0, 140),
+          artist: typeof item.artist === 'string' ? item.artist.slice(0, 140) : '',
+          duration: Number.isSafeInteger(item.duration) && item.duration > 0 ? item.duration : null,
+        }));
+      json(response, 200, { provider: 'catalog', items }, origin);
+    } catch (error) {
+      const failure = error instanceof MusicIntegrationError ? error
+        : new MusicIntegrationError(502, 'catalog_unavailable', 'Music discovery is unavailable.');
+      json(response, failure.status, { error: failure.code, message: failure.message }, origin);
+    }
+    return;
+  }
+
+  const manualMatch = /^\/music\/manual\/import\/([A-Z2-9]{8})$/i.exec(url.pathname);
+  if (request.method === 'POST' && manualMatch) {
+    const roomCode = manualMatch[1].toUpperCase();
+    const room = rooms.get(roomCode);
+    const auth = String(request.headers.authorization ?? '').replace(/^Bearer\s+/i, '');
+    if (!room || auth.length < 24 || auth !== room.hostToken) {
+      json(response, 403, { error: 'host_authorization_required' }, origin);
+      return;
+    }
+    if (request.headers['x-authorized-use'] !== 'true') {
+      json(response, 400, { error: 'authorized_use_required', message: 'Confirm permission to share this file.' }, origin);
+      return;
+    }
+    const mime = String(request.headers['content-type'] ?? '').split(';')[0].trim().toLowerCase();
+    if (!/^(audio|video)\//.test(mime) && mime !== 'application/octet-stream') {
+      json(response, 415, { error: 'unsupported_media_type', message: 'Select a local audio or video file.' }, origin);
+      return;
+    }
+    const metadata = (key) => {
+      const encoded = String(request.headers[key] ?? '');
+      try { return decodeURIComponent(encoded).replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, 140); }
+      catch { return ''; }
+    };
+    const title = metadata('x-track-title');
+    const artist = metadata('x-track-artist');
+    if (!title) {
+      json(response, 400, { error: 'title_required', message: 'Choose a catalog track before importing a file.' }, origin);
+      return;
+    }
+    const available = () => Math.min(MAX_TRACK_BYTES, MAX_ROOM_BYTES - room.tracks.reduce((sum, track) => sum + track.size, 0));
+    if (room.tracks.length >= 30 || available() <= 0) {
+      json(response, 413, { error: 'room_limit', message: 'The room queue is full.' }, origin);
+      return;
+    }
+    if (Number(request.headers['content-length'] ?? 0) > MAX_MANUAL_MEDIA_BYTES) {
+      json(response, 413, { error: 'media_too_large', message: 'The maximum input size is 40 MB.' }, origin);
+      return;
+    }
+    if (manualImportActive) {
+      json(response, 409, { error: 'converter_busy', message: 'Another file is being converted. Try again shortly.' }, origin);
+      return;
+    }
+    if (!takeAttempt(manualImportAttempts, roomCode, 6, 60_000)) {
+      json(response, 429, { error: 'import_rate_limited', message: 'Wait a minute before retrying.' }, origin);
+      return;
+    }
+    // Render Free has limited CPU and memory: allow only one conversion process at a time.
+    manualImportActive = true;
+    const controller = new AbortController();
+    const cancel = () => { if (!response.writableEnded) controller.abort(); };
+    response.once('close', cancel);
+    const uploadDeadline = setTimeout(() => { controller.abort(); request.destroy(); }, 90_000);
+    uploadDeadline.unref();
+    try {
+      let bytes;
+      try { bytes = await readLimitedBody(request, MAX_MANUAL_MEDIA_BYTES); }
+      finally { clearTimeout(uploadDeadline); }
+      const audio = await convertManualMedia(bytes, { title, artist, signal: controller.signal });
+      if (rooms.get(roomCode) !== room || controller.signal.aborted) {
+        throw new MusicIntegrationError(410, 'room_closed', 'The room has closed.');
+      }
+      if (room.tracks.length >= 30 || audio.length > available()) {
+        throw new MusicIntegrationError(413, 'room_limit', 'The room queue is full.');
+      }
+      const track = createTrack(room, audio, 'audio/mpeg', title, { provider: 'manual', artist });
+      const initial = !room.playback?.trackId;
+      if (initial) room.playback = { status: 'paused', trackId: track.id, trackPositionSeconds: 0, serverTimeToExecute: Date.now() };
+      broadcast(room, { type: 'track-added', track });
+      if (initial) broadcast(room, { type: 'track-selected', trackId: track.id });
+      json(response, 201, { track }, origin);
+    } catch (error) {
+      if (!response.destroyed) {
+        const failure = error instanceof MediaConversionError || error instanceof MusicIntegrationError
+          ? error : error?.status === 413
+            ? new MediaConversionError(413, 'media_too_large', 'The maximum input size is 40 MB.')
+            : new MediaConversionError(500, 'conversion_failed', 'The file could not be imported.');
+        json(response, failure.status, { error: failure.code, message: failure.message }, origin);
+      }
+    } finally {
+      clearTimeout(uploadDeadline);
+      response.off('close', cancel);
+      manualImportActive = false;
+    }
     return;
   }
 

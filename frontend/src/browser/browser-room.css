@@ -1044,3 +1044,28 @@
   color: inherit;
   text-decoration: underline;
 }
+.bs-search-modes, .bs-search-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.bs-search-modes .is-active {
+  border-color: #52d8ed;
+  box-shadow: inset 0 0 0 1px #52d8ed;
+}
+.bs-search-actions {
+  flex: 0 0 auto;
+}
+.bs-search-result > span {
+  overflow-wrap: anywhere;
+}
+@media (max-width: 540px) {
+  .bs-search-result {
+    align-items: flex-start;
+    flex-wrap: wrap;
+  }
+  .bs-search-actions {
+    width: 100%;
+  }
+}
