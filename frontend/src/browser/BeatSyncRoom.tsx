@@ -12,6 +12,11 @@ type Track = {
   contentType: string;
   size: number;
   addedAt: number;
+  provider?: string;
+  artist?: string;
+  license?: string;
+  licenseUrl?: string;
+  sourcePageUrl?: string;
 };
 type Peer = {
   peerId: string;
@@ -683,135 +688,58 @@ export default function BeatSyncRoom() {
       setError('Only the Host can add tracks to the shared queue.');
       return;
     }
-
-    const trackId = Number(item.id ?? item.trackId);
-    if (!Number.isSafeInteger(trackId) || trackId <= 0) {
-      setError('This search result does not contain a valid Tune Fetcher result ID.');
+    if (item.download_allowed !== true || typeof item.searchQuery !== 'string') {
+      setError('This track is not available for download.');
       return;
     }
-
-    const trackName = String(item.title ?? item.name ?? ('Track ' + trackId)).slice(0, 140);
-    const authorizedUse = window.confirm(
-      'Only continue if you own this recording or have permission to download and process its audio. Do you confirm?',
-    );
-    if (!authorizedUse) return;
-
+    const trackName = String(item.title ?? 'Track');
+    if (!window.confirm('Confirm you have permission to download this recording and use it for synchronized playback under its displayed licence.')) return;
     setBusy(true);
     setError('');
-    setStatus('Starting audio preparation…');
-    const idempotencyKey = crypto.randomUUID().replace(/-/g, '');
-
-    const startImport = async (confirmProbable: boolean) => {
-      const response = await fetch(SIGNALING_HTTP + '/music/add/' + roomCode, {
-        method: 'POST',
-        headers: {
-          authorization: 'Bearer ' + hostToken,
-          'content-type': 'application/json',
-          'idempotency-key': idempotencyKey,
-        },
-        body: JSON.stringify({ trackId, trackName, authorizedUse: true, confirmProbable }),
-      });
-      const payload = await response.json() as Record<string, unknown>;
-      return { response, payload };
-    };
-
+    setStatus('Downloading ' + trackName + ' from Jamendo…');
     try {
-      let started = await startImport(false);
-      if (
-        started.response.status === 409
-        && started.payload.error === 'recording_confirmation_required'
-      ) {
-        const confirmed = window.confirm(
-          'The music matcher found a probable rather than strong match. Continue with this candidate?',
-        );
-        if (!confirmed) {
-          setStatus('Import cancelled. Choose another search result.');
-          return;
-        }
-        started = await startImport(true);
-      }
-
-      const initialError = started.payload.error;
-      if (typeof initialError === 'string' && !started.response.ok) {
-        throw new Error(String(started.payload.message ?? initialError));
-      }
-      if (!started.response.ok) {
-        throw new Error(String(started.payload.message ?? 'Could not start this music import.'));
-      }
-
-      const importId = started.payload.importId;
-      const statusUrl = started.payload.statusUrl;
-      if (typeof importId !== 'string' || typeof statusUrl !== 'string') {
-        throw new Error('The room service returned an invalid music import reference.');
-      }
-
-      setStatus('Preparing ' + trackName + '…');
-      const deadline = Date.now() + 32 * 60 * 1000;
-      while (Date.now() < deadline) {
-        if (roomCodeRef.current !== roomCode || hostTokenRef.current !== hostToken) return;
-        const response = await fetch(SIGNALING_HTTP + statusUrl, {
-          headers: { authorization: 'Bearer ' + hostToken },
-          cache: 'no-store',
-          signal: AbortSignal.timeout(135_000),
-        });
-        const payload = await response.json() as Record<string, unknown>;
-        if (!response.ok) {
-          throw new Error(String(payload.message ?? payload.error ?? 'Could not check the music import status.'));
-        }
-
-        if (payload.status === 'completed' && payload.track && typeof payload.track === 'object') {
-          const track = payload.track as Track;
-          setTracks((current) => current.some((entry) => entry.id === track.id) ? current : [...current, track]);
-          setSelectedTrackId(track.id);
-          void loadTrackRef.current(track);
-          setStatus('Added ' + track.name + ' to the shared queue.');
-          return;
-        }
-
-        if (payload.status === 'failed' || payload.status === 'cancelled') {
-          const details = payload.error && typeof payload.error === 'object'
-            ? payload.error as { message?: string }
-            : undefined;
-          throw new Error(details?.message ?? 'The audio could not be added to the shared queue.');
-        }
-
-        const progress = typeof payload.progress === 'number' && Number.isFinite(payload.progress)
-          ? ' (' + Math.round(payload.progress) + '%)'
-          : '';
-        setStatus('Preparing ' + trackName + progress + '…');
-        await new Promise((resolve) => window.setTimeout(resolve, 1800));
-      }
-
-      throw new Error('Audio preparation is taking too long. Check the room again before retrying.');
+      const response = await fetch(SIGNALING_HTTP + '/music/jamendo/add/' + roomCode, {
+        method: 'POST',
+        headers: { authorization: 'Bearer ' + hostToken, 'content-type': 'application/json' },
+        body: JSON.stringify({ trackId: item.id, query: item.searchQuery, authorizedUse: true }),
+        signal: AbortSignal.timeout(90_000),
+      });
+      const payload = await response.json() as { track?: Track; message?: string; error?: string };
+      if (!response.ok || !payload.track) throw new Error(payload.message ?? payload.error ?? 'Music import failed.');
+      if (roomCodeRef.current !== roomCode || hostTokenRef.current !== hostToken) return;
+      const track = payload.track;
+      setTracks((current) => current.some((entry) => entry.id === track.id) ? current : [...current, track]);
+      setSelectedTrackId(track.id);
+      void loadTrackRef.current(track);
+      setStatus('Added ' + track.name + ' to the shared queue.');
     } catch (cause) {
-      setError(errorMessage(cause));
-      setStatus('');
-    } finally {
-      setBusy(false);
-    }
+      if (roomCodeRef.current === roomCode) { setError(errorMessage(cause)); setStatus(''); }
+    } finally { setBusy(false); }
   }, []);
 
   const searchMusic = useCallback(async () => {
     const query = searchQuery.trim();
-    if (!query) return;
+    const roomCode = roomCodeRef.current;
+    const hostToken = hostTokenRef.current;
+    if (!query || roleRef.current !== 'host' || !roomCode || !hostToken) return;
     setSearchBusy(true);
     setSearchUnavailable('');
+    setSearchResults([]);
     try {
-      const response = await fetch(SIGNALING_HTTP + '/music/search?q=' + encodeURIComponent(query));
-      const payload = await response.json() as Record<string, unknown>;
-      if (!response.ok) {
-        const details = payload.error && typeof payload.error === 'object'
-          ? payload.error as { message?: string }
-          : undefined;
-        setSearchUnavailable(String(payload.message ?? details?.message ?? payload.error ?? 'Music search is unavailable.'));
-        setSearchResults([]);
-      } else {
-        const data = payload.data as { tracks?: { items?: Array<Record<string, unknown>> } } | undefined;
-        const value = data?.tracks?.items ?? (Array.isArray(payload.results) ? payload.results as Array<Record<string, unknown>> : []);
-        setSearchResults(value as Array<Record<string, unknown>>);
-      }
-    } catch (cause) { setSearchUnavailable(errorMessage(cause)); }
-    finally { setSearchBusy(false); }
+      const response = await fetch(SIGNALING_HTTP + '/music/jamendo/search/' + roomCode + '?q=' + encodeURIComponent(query), {
+        headers: { authorization: 'Bearer ' + hostToken },
+        signal: AbortSignal.timeout(25_000),
+        cache: 'no-store',
+      });
+      const payload = await response.json() as { items?: Array<Record<string, unknown>>; message?: string; error?: string };
+      if (roomCodeRef.current !== roomCode || hostTokenRef.current !== hostToken) return;
+      if (!response.ok) throw new Error(payload.message ?? payload.error ?? 'Jamendo search is unavailable.');
+      const results = Array.isArray(payload.items) ? payload.items : [];
+      setSearchResults(results.map((item) => ({ ...item, searchQuery: query })));
+      if (!results.length) setSearchUnavailable('No matching tracks on Jamendo. Try another title.');
+    } catch (cause) {
+      if (roomCodeRef.current === roomCode) setSearchUnavailable(errorMessage(cause));
+    } finally { setSearchBusy(false); }
   }, [searchQuery]);
 
   const closeSession = useCallback((announce = true) => {
@@ -838,6 +766,8 @@ export default function BeatSyncRoom() {
     setLoadedTrackIds([]);
     setPeers([]);
     setChat([]);
+    setSearchResults([]);
+    setSearchUnavailable('');
     setRoomCode('');
     setHostToken('');
     setRole('idle');
@@ -1066,6 +996,7 @@ export default function BeatSyncRoom() {
                             }}>↓</button>
                             <button className="button button-quiet" onClick={() => { void request('remove-track', { trackId: track.id }).catch((cause) => setError(errorMessage(cause))); }}>Remove</button>
                           </div>}
+                          {track.provider === 'jamendo' && <small className="bs-track-credit">{track.artist} · <a href={track.sourcePageUrl} target="_blank" rel="noopener noreferrer">Jamendo</a> · <a href={track.licenseUrl} target="_blank" rel="noopener noreferrer">{track.license}</a></small>}
                         </div>;
                       })}
                     </div>
@@ -1118,12 +1049,12 @@ export default function BeatSyncRoom() {
                   </div>
                 )}
 
-                <div className="browser-room-section">
-                  <div className="browser-section-title"><span>MUSIC SEARCH</span><h2>Find a track to add.</h2><p>Search by song title or artist. Audio is prepared in the background before it enters the room queue.</p></div>
-                  <div className="bs-search"><input type="search" className="browser-text-input" aria-label="Search music by title or artist" value={searchQuery} onChange={(event) => setSearchQuery(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter' && !searchBusy) void searchMusic(); }} placeholder="Search title or artist" /><button className="button button-secondary" disabled={searchBusy || !searchQuery.trim()} onClick={() => void searchMusic()}>{searchBusy ? 'Searching…' : 'Search'}</button></div>
+                {role === 'host' && <div className="browser-room-section">
+                  <div className="browser-section-title"><span>MUSIC SEARCH</span><h2>Find a track on Jamendo.</h2><p>Search independent music by title. Tracks with artist-approved downloads can be added to your room.</p></div>
+                  <div className="bs-search"><input type="search" className="browser-text-input" aria-label="Search Jamendo by title" value={searchQuery} maxLength={120} onChange={(event) => setSearchQuery(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter' && !searchBusy) void searchMusic(); }} placeholder="Search song title" /><button className="button button-secondary" disabled={searchBusy || !searchQuery.trim()} onClick={() => void searchMusic()}>{searchBusy ? 'Searching…' : 'Search'}</button></div>
                   {searchUnavailable && <p className="browser-inline-note">{searchUnavailable}</p>}
-                  {searchResults.map((item, index) => <div className="bs-search-result" key={String(item.id ?? index)}><span><strong>{String(item.title ?? item.name ?? 'Track')}</strong><small>{String((item.performer as { name?: string } | undefined)?.name ?? item.artist ?? item.artists ?? '')}</small></span><button className="button button-quiet" disabled={role !== 'host' || busy} onClick={() => void addMusicResult(item)}>{busy ? "Preparing…" : "Add to queue"}</button></div>)}
-                </div>
+                  {searchResults.map((item, index) => <div className="bs-search-result" key={String(item.id ?? index)}><span><strong>{String(item.title ?? 'Track')}</strong><small>{String(item.creator ?? '')} · <a href={String(item.source_page_url)} target="_blank" rel="noopener noreferrer">Jamendo</a> · <a href={String(item.license_url)} target="_blank" rel="noopener noreferrer">{String(item.license ?? '')}</a></small></span><button className="button button-quiet" disabled={busy || item.download_allowed !== true} onClick={() => void addMusicResult(item)}>{item.download_allowed !== true ? 'Download unavailable' : busy ? 'Downloading…' : 'Add to queue'}</button></div>)}
+                </div>}
 
                 <div className="browser-room-section">
                   <div className="browser-section-title"><span>ROOM CHAT</span><h2>Talk to the other devices.</h2></div>

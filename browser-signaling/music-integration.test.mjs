@@ -49,6 +49,15 @@ function createFetcherServer() {
       return;
     }
 
+    if (request.method === 'GET' && url.pathname === '/api/audio/jamendo/search') {
+      json(response, 200, { provider: 'jamendo', items: [{
+        id: '123', title: 'Jamendo Fixture', creator: 'Fixture Artist', provider: 'jamendo',
+        license: 'by', license_url: 'https://creativecommons.org/licenses/by/4.0/',
+        download_allowed: false, download_url: 'https://prod-1.storage.jamendo.com/download/track/123/mp32/',
+      }] });
+      return;
+    }
+
     if (request.method === 'GET' && url.pathname === '/api/search') {
       json(response, 200, {
         data: {
@@ -495,4 +504,22 @@ test('room rejects non-MP3 artifact content types and artifacts exceeding room l
     assert.equal(status.error.code, expectedCode);
     assert.equal(status.track, undefined);
   }
+});
+
+test('Jamendo search is host-protected and rechecks download permission on import', async (t) => {
+  const room = await createHostRoom(t);
+  const searchUrl = roomBaseUrl + '/music/jamendo/search/' + room.roomCode + '?q=fixture';
+  assert.equal((await fetch(searchUrl)).status, 403);
+  const search = await fetch(searchUrl, { headers: { authorization: 'Bearer ' + room.hostToken } });
+  assert.equal(search.status, 200);
+  const result = await search.json();
+  assert.equal(result.items[0].download_allowed, false);
+  assert.equal(result.items[0].download_url, undefined);
+  const added = await fetch(roomBaseUrl + '/music/jamendo/add/' + room.roomCode, {
+    method: 'POST', headers: { authorization: 'Bearer ' + room.hostToken, 'content-type': 'application/json' },
+    body: JSON.stringify({ query: 'fixture', trackId: '123', authorizedUse: true }),
+  });
+  assert.equal(added.status, 403);
+  assert.equal((await added.json()).error, 'download_not_allowed');
+  assert.ok(requests.some((item) => item.path === '/api/audio/jamendo/search' && item.authorization === 'Bearer ' + serviceToken));
 });

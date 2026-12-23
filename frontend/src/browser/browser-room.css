@@ -1033,3 +1033,14 @@
   :root[data-theme="light"] .browser-room-page *::before,
   :root[data-theme="light"] .browser-room-page *::after { transition-duration: 0.01ms !important; }
 }
+
+.bs-track-credit {
+  grid-column: 1 / -1;
+  font-size: .75rem;
+  overflow-wrap: anywhere;
+}
+.bs-track-credit a,
+.bs-search-result small a {
+  color: inherit;
+  text-decoration: underline;
+}

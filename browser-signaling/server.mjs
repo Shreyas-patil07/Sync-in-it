@@ -2,6 +2,7 @@
 import { createServer } from 'node:http';
 import { randomBytes, randomInt, randomUUID } from 'node:crypto';
 import { WebSocket, WebSocketServer } from 'ws';
+import { fetchJamendoAudio, jamendoItem } from './jamendo.mjs';
 
 const PORT = Number(process.env.PORT ?? 8787);
 const HOST = '0.0.0.0';
@@ -31,6 +32,7 @@ const joinAttempts = new Map();
 const chatAttempts = new Map();
 const musicImports = new Map();
 const musicImportKeys = new Map();
+const jamendoAttempts = new Map();
 
 function allowedOrigin(origin) {
   if (ALLOWED_ORIGINS.size > 0) return ALLOWED_ORIGINS.has(origin ?? '');
@@ -256,7 +258,7 @@ function schedulePause(room, socket, requestId) {
   send(socket, { ...payload, type: 'pause-scheduled', requestId });
 }
 
-function createTrack(room, file, contentType, filename) {
+function createTrack(room, file, contentType, filename, metadata = {}) {
   const id = randomUUID();
   const track = {
     id,
@@ -265,8 +267,9 @@ function createTrack(room, file, contentType, filename) {
     contentType,
     size: file.length,
     addedAt: Date.now(),
+    ...metadata,
   };
-  audioObjects.set(id, { roomCode: room.code, buffer: file, contentType, name: filename });
+  audioObjects.set(id, { roomCode: room.code, buffer: file, contentType, name: filename, provider: metadata.provider });
   room.tracks.push(track);
   return track;
 }
@@ -275,6 +278,7 @@ function removeRoom(code) {
   const room = rooms.get(code);
   if (!room) return;
   cancelRoomMusicImports(code);
+  jamendoAttempts.delete(code);
   for (const track of room.tracks) audioObjects.delete(track.id);
   for (const socket of roomMembers(room)) {
     const client = clients.get(socket);
@@ -780,7 +784,7 @@ async function handleHttp(request, response) {
     response.writeHead(200, {
       'content-type': audio.contentType,
       'content-length': audio.buffer.length,
-      'cache-control': 'private, max-age=300',
+      'cache-control': audio.provider === 'jamendo' ? 'no-store' : 'private, max-age=300',
       'accept-ranges': 'bytes',
       ...corsHeaders(origin),
     });
@@ -824,6 +828,81 @@ async function handleHttp(request, response) {
     broadcast(room, { type: 'track-added', track });
     if (selectAsInitialTrack) broadcast(room, { type: 'track-selected', trackId: track.id });
     json(response, 201, { track }, origin);
+    return;
+  }
+
+  const jamendoMatch = /^\/music\/jamendo\/(search|add)\/([A-Z2-9]{8})$/i.exec(url.pathname);
+  if (jamendoMatch && ((request.method === 'GET' && jamendoMatch[1] === 'search')
+    || (request.method === 'POST' && jamendoMatch[1] === 'add'))) {
+    const roomCode = jamendoMatch[2].toUpperCase();
+    const room = rooms.get(roomCode);
+    const auth = String(request.headers.authorization ?? '').replace(/^Bearer\s+/i, '');
+    if (!room || auth.length < 24 || auth !== room.hostToken) {
+      json(response, 403, { error: 'host_authorization_required' }, origin);
+      return;
+    }
+    if (!takeAttempt(jamendoAttempts, roomCode, 20, 60_000)) {
+      json(response, 429, { error: 'search_rate_limited', message: 'Wait a minute before retrying.' }, origin);
+      return;
+    }
+    const adding = request.method === 'POST';
+    let data = {};
+    if (adding) {
+      try { data = JSON.parse((await readLimitedBody(request, 4096)).toString('utf8')); }
+      catch { json(response, 400, { error: 'invalid_request' }, origin); return; }
+      if (data?.authorizedUse !== true || !/^[0-9]{1,20}$/.test(String(data.trackId ?? ''))) {
+        json(response, 400, { error: 'authorized_use_required', message: 'Choose a valid track and confirm authorized use.' }, origin);
+        return;
+      }
+    }
+    const query = String(adding ? data.query ?? '' : url.searchParams.get('q') ?? '').trim();
+    if (!query || query.length > 120) {
+      json(response, 400, { error: 'query_required' }, origin);
+      return;
+    }
+    if (adding && room.jamendoImporting) {
+      json(response, 409, { error: 'import_busy', message: 'Wait for the current track to finish.' }, origin);
+      return;
+    }
+    if (adding) room.jamendoImporting = true;
+    try {
+      const params = new URLSearchParams({ q: query, limit: '20' });
+      const payload = await tuneFetcherJson('/api/audio/jamendo/search?' + params);
+      if (payload.provider !== 'jamendo' || !Array.isArray(payload.items)) {
+        throw new MusicIntegrationError(502, 'invalid_jamendo_response', 'Invalid Jamendo search response.');
+      }
+      const items = payload.items.map(jamendoItem).filter(Boolean);
+      if (!adding) {
+        json(response, 200, { provider: 'jamendo', query, items: items.map(({ download_url, ...item }) => item) }, origin);
+        return;
+      }
+      const selected = items.find((item) => item.id === String(data.trackId));
+      if (!selected?.download_allowed || !selected.download_url) {
+        throw new MusicIntegrationError(403, 'download_not_allowed', 'The selected track is unavailable or its artist does not allow downloads. Search again.');
+      }
+      const existing = room.tracks.find((track) => track.provider === 'jamendo' && track.sourceId === selected.id);
+      if (existing) { json(response, 200, { track: existing }, origin); return; }
+      const available = () => Math.min(MAX_TRACK_BYTES, MAX_ROOM_BYTES - room.tracks.reduce((sum, track) => sum + track.size, 0));
+      if (room.tracks.length >= 30 || available() <= 0) {
+        throw new MusicIntegrationError(413, 'room_limit', 'The room queue is full.');
+      }
+      const audio = await fetchJamendoAudio(selected.download_url, available());
+      if (rooms.get(roomCode) !== room) throw new MusicIntegrationError(410, 'room_closed', 'The room has closed.');
+      if (room.tracks.length >= 30 || audio.length > available()) throw new MusicIntegrationError(413, 'room_limit', 'The room queue is full.');
+      const track = createTrack(room, audio, 'audio/mpeg', selected.title, {
+        provider: 'jamendo', sourceId: selected.id, artist: selected.creator,
+        license: selected.license, licenseUrl: selected.license_url, sourcePageUrl: selected.source_page_url,
+      });
+      const initial = !room.playback?.trackId;
+      if (initial) room.playback = { status: 'paused', trackId: track.id, trackPositionSeconds: 0, serverTimeToExecute: Date.now() };
+      broadcast(room, { type: 'track-added', track });
+      if (initial) broadcast(room, { type: 'track-selected', trackId: track.id });
+      json(response, 201, { track }, origin);
+    } catch (error) {
+      const failure = error instanceof MusicIntegrationError ? error
+        : new MusicIntegrationError(error?.status === 413 ? 413 : 502, 'jamendo_import_failed', 'The authorized audio could not be retrieved. Try again.');
+      json(response, failure.status, { error: failure.code, message: failure.message }, origin);
+    } finally { if (adding) room.jamendoImporting = false; }
     return;
   }
 
