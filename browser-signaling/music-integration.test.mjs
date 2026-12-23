@@ -1,9 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { createServer } from 'node:http';
 import { once } from 'node:events';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import WebSocket from 'ws';
 
@@ -522,4 +525,54 @@ test('Jamendo search is host-protected and rechecks download permission on impor
   assert.equal(added.status, 403);
   assert.equal((await added.json()).error, 'download_not_allowed');
   assert.ok(requests.some((item) => item.path === '/api/audio/jamendo/search' && item.authorization === 'Bearer ' + serviceToken));
+});
+
+test('manual song discovery and import are Host-only, preserve selected metadata and never request an upstream download', async (t) => {
+  const room = await createHostRoom(t);
+  const start = requests.length;
+  const discoverUrl = roomBaseUrl + '/music/catalog/search/' + room.roomCode + '?q=fixture';
+  assert.equal((await fetch(discoverUrl)).status, 403);
+  const headers = { authorization: 'Bearer ' + room.hostToken };
+  const discovery = await fetch(discoverUrl, { headers });
+  assert.equal(discovery.status, 200);
+  const found = (await discovery.json()).items[0];
+  assert.equal(found.title, 'Integration Fixture');
+  assert.equal(found.artist, 'Fixture Artist');
+  assert.equal(found.download_url, undefined);
+  const directory = await mkdtemp(join(tmpdir(), 'sync-import-fixture-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const fixturePath = join(directory, 'fixture.wav');
+  execFileSync(process.env.FFMPEG_PATH || 'ffmpeg', [
+    '-v', 'error', '-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=8000',
+    '-t', '0.5', '-y', fixturePath,
+  ]);
+  const fixtureAudio = await readFile(fixturePath);
+  const url = roomBaseUrl + '/music/manual/import/' + room.roomCode;
+  const meta = {
+    ...headers, 'content-type': 'audio/wav',
+    'x-track-title': encodeURIComponent(found.title),
+    'x-track-artist': encodeURIComponent(found.artist),
+  };
+  assert.equal((await fetch(url, { method: 'POST', body: fixtureAudio })).status, 403);
+  assert.equal((await fetch(url, { method: 'POST', headers: meta, body: fixtureAudio })).status, 400);
+  const authorized = { ...meta, 'x-authorized-use': 'true' };
+  const rejected = await fetch(url, { method: 'POST', headers: authorized, body: Buffer.from('not media') });
+  assert.equal(rejected.status, 422);
+  const imported = await fetch(url, { method: 'POST', headers: authorized, body: fixtureAudio });
+  assert.equal(imported.status, 201, await imported.clone().text());
+  const { track } = await imported.json();
+  assert.equal(track.name, found.title);
+  assert.equal(track.artist, found.artist);
+  assert.equal(track.provider, 'manual');
+  assert.equal(track.contentType, 'audio/mpeg');
+  const update = await nextMessage(room.host, 'track-added', (event) => event.track.id === track.id);
+  assert.equal(update.track.id, track.id);
+  assert.equal(room.host.messages.filter((event) => event.type === 'track-added').length, 1);
+  const media = await fetch(track.url);
+  assert.equal(media.status, 200);
+  assert.equal(media.headers.get('content-type'), 'audio/mpeg');
+  const bytes = Buffer.from(await media.arrayBuffer());
+  assert.equal(bytes.length, track.size);
+  assert.equal(bytes.subarray(0, 3).toString(), 'ID3');
+  assert.deepEqual(requests.slice(start).map((entry) => entry.path), ['/api/search']);
 });

@@ -27,14 +27,14 @@ The mobile roadmap is in [Native Android and iOS Apps](docs/future/Native_Androi
 - **Room service:** Node.js in browser-signaling/, deployed to Render at https://sync-in-it.onrender.com.
 - **Browser WebSocket:** wss://sync-in-it.onrender.com/signal.
 - **Native WebSocket:** wss://sync-in-it.onrender.com/signal/native/v1, with protocol v1 negotiation.
-- **Audio plane:** Lite's Host uploads local audio or imports an authorized MP3 through Tune Fetcher; each browser client downloads and decodes the same room-owned source locally, then schedules local Web Audio playback. Tune Fetcher credentials stay on the Node room service.
-- **Deployment:** Vercel serves the frontend; Render runs the Node room service. Tune Fetcher is a separate server-to-server dependency for music search and asynchronous imports.
+- **Audio plane:** Lite's Host uploads local audio, discovers songs with Tune Fetcher and imports authorized local audio/video (converted to MP3), or imports an artist-approved Jamendo track. Each browser client downloads and decodes the same room-owned source locally, then schedules local Web Audio playback. Tune Fetcher credentials stay on the Node room service.
+- **Deployment:** Vercel serves the frontend; Render runs the Node room service. Tune Fetcher is a separate server-to-server dependency for metadata discovery and Jamendo search.
 
 The active service does **not** expose the retired FastAPI session API or LiveKit media ingress. No LiveKit credentials are required by Lite or the fresh native Android app.
 
 ## Run and test
 
-Requirements for Lite: Node.js 22+ and npm.
+Requirements for Lite: Node.js 22+, npm, FFmpeg and FFprobe on the room server's PATH.
 
     cd browser-signaling
     npm install
