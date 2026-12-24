@@ -1129,6 +1129,13 @@ private fun RoomContent(
     onLoopPlaylistChange: (Boolean) -> Unit,
 ) {
     val uriHandler = LocalUriHandler.current
+    var downloadError by remember { mutableStateOf(false) }
+    fun openDownloadSearch(query: String) {
+        val encoded = Uri.encode(query.trim(), null)
+        downloadError = runCatching {
+            uriHandler.openUri("https://ytmp3s.lt/#q=$encoded")
+        }.isFailure
+    }
     var showSessionQr by remember(state.activeRoomCode) { mutableStateOf(false) }
     Column(verticalArrangement = Arrangement.spacedBy(SectionGap)) {
         Row(
@@ -1204,6 +1211,17 @@ private fun RoomContent(
                     fontSize = 10.sp,
                     lineHeight = 15.sp,
                 )
+                if (state.catalogQuery.trim().length >= 2) {
+                    TextButton(onClick = { openDownloadSearch(state.catalogQuery) }) {
+                        Text("Search YTMP3 in browser ↗")
+                    }
+                }
+                Text(
+                    if (downloadError) "Could not open a browser."
+                    else "Download searches YTMP3 by title and artist. Return here and use Upload for audio you can share.",
+                    color = Muted,
+                    fontSize = 11.sp,
+                )
                 state.catalogTracks.forEach { catalogTrack ->
                     Column(
                         modifier = Modifier
@@ -1240,6 +1258,11 @@ private fun RoomContent(
                                 fontSize = 10.sp,
                                 lineHeight = 14.sp,
                             )
+                        }
+                        TextButton(onClick = {
+                            openDownloadSearch(catalogTrack.title + " " + catalogTrack.artist)
+                        }) {
+                            Text("Download via YTMP3 ↗")
                         }
                         Row(
                             modifier = Modifier.fillMaxWidth(),

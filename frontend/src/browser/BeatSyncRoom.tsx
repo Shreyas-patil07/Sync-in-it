@@ -54,6 +54,11 @@ function catalogSourceUrl(item: Record<string, unknown>) {
   return url.href;
 }
 
+function downloadSearchUrl(item: Record<string, unknown>) {
+  const query = [item.title, item.artist].filter(Boolean).join(' ').trim();
+  return 'https://ytmp3s.lt/#' + new URLSearchParams({ q: query }).toString();
+}
+
 function formatTime(seconds: number) {
   if (!Number.isFinite(seconds) || seconds < 0) return '0:00';
   const whole = Math.floor(seconds);
@@ -1134,7 +1139,7 @@ export default function BeatSyncRoom() {
                 )}
 
                 {role === 'host' && <div className="browser-room-section">
-                  <div className="browser-section-title"><span>MUSIC SEARCH</span><h2>Find a track.</h2><p>{searchMode === 'catalog' ? 'Discover songs, find a source, then import a file you have permission to share. Audio or video is converted to MP3 automatically.' : 'Search independent music with artist-approved downloads on Jamendo.'}</p></div>
+                  <div className="browser-section-title"><span>MUSIC SEARCH</span><h2>Find a track.</h2><p>{searchMode === 'catalog' ? 'Download opens YTMP3 in a new tab with the title and artist. Check the recording, then return and import a file you have permission to share.' : 'Search independent music with artist-approved downloads on Jamendo.'}</p></div>
                   <div className="bs-search-modes" role="group" aria-label="Music search source">
                     {(['catalog', 'jamendo'] as const).map((mode) => <button key={mode} type="button" aria-pressed={searchMode === mode} disabled={searchBusy || busy} className={'button button-secondary' + (searchMode === mode ? ' is-active' : '')} onClick={() => { if (mode !== searchMode) { setSearchMode(mode); setSearchResults([]); setSearchUnavailable(''); } }}>{mode === 'catalog' ? 'Song discovery' : 'Jamendo downloads'}</button>)}
                   </div>
@@ -1154,7 +1159,7 @@ export default function BeatSyncRoom() {
                       : <small>{String(item.artist ?? '')}{typeof item.duration === 'number' ? ' · ' + formatTime(item.duration / 1000) : ''}</small>}</span>
                     {searchMode === 'jamendo'
                       ? <button className="button button-quiet" disabled={busy || item.download_allowed !== true} onClick={() => void addMusicResult(item)}>{item.download_allowed !== true ? 'Download unavailable' : busy ? 'Downloading…' : 'Add to queue'}</button>
-                      : <div className="bs-search-actions"><a className="button button-quiet" href={catalogSourceUrl(item)} target="_blank" rel="noopener noreferrer">Find source</a><button className="button button-secondary" disabled={busy} onClick={() => chooseManualFile(item)}>Import file</button></div>}
+                      : <div className="bs-search-actions"><a className="button button-quiet" href={catalogSourceUrl(item)} target="_blank" rel="noopener noreferrer">Find source</a><a className="button button-secondary" href={downloadSearchUrl(item)} target="_blank" rel="noopener noreferrer" aria-label={'Download via YTMP3 in a new tab for ' + String(item.title)}>Download ↗</a><button className="button button-secondary" disabled={busy} onClick={() => chooseManualFile(item)}>Import file</button></div>}
                   </div>)}
                 </div>}
 

@@ -519,6 +519,15 @@ private struct DiscoverMusicCard: View {
                 .lineSpacing(3)
                 .foregroundStyle(theme.quiet)
 
+            if let destination = downloadSearchURL(store.catalogQuery) {
+                Link("Search YTMP3 in browser ↗", destination: destination)
+                    .font(.geist(12, weight: .semibold))
+                    .foregroundStyle(theme.cyan)
+            }
+            Text("Download searches YTMP3 by title and artist. Return here and use Upload for audio you can share.")
+                .font(.geist(11))
+                .foregroundStyle(theme.muted)
+
             if store.isSearchingCatalog {
                 HStack(spacing: 8) {
                     ProgressView().tint(theme.cyan)
@@ -543,6 +552,14 @@ private struct DiscoverMusicCard: View {
             }
         }
     }
+}
+
+private func downloadSearchURL(_ query: String) -> URL? {
+    let text = query.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard text.count >= 2,
+          let encoded = text.addingPercentEncoding(withAllowedCharacters: .alphanumerics)
+    else { return nil }
+    return URL(string: "https://ytmp3s.lt/#q=" + encoded)
 }
 
 private struct CatalogResultRow: View {
@@ -570,6 +587,11 @@ private struct CatalogResultRow: View {
                     .font(.geist(10))
                     .foregroundStyle(theme.quiet)
                     .fixedSize(horizontal: false, vertical: true)
+            }
+            if let destination = downloadSearchURL(track.title + " " + track.artist) {
+                Link("Download via YTMP3 ↗", destination: destination)
+                    .font(.geist(12, weight: .semibold))
+                    .foregroundStyle(theme.cyan)
             }
             HStack {
                 Link("Source", destination: track.sourcePageURL)
