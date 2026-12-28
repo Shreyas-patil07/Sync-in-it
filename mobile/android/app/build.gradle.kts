@@ -12,9 +12,9 @@ val releaseKeyAlias = providers.environmentVariable("ANDROID_KEY_ALIAS").orNull
 val releaseKeyPassword = providers.environmentVariable("ANDROID_KEY_PASSWORD").orNull
 
 val signalingUrl = providers.gradleProperty("syncInItSignalingUrl")
-    .orElse("wss://sync-in-it.onrender.com/signal/native/v1").get()
+    .orElse("wss://sync-in-it-temp.onrender.com/signal/native/v1").get()
 val mediaBaseUrl = providers.gradleProperty("syncInItMediaBaseUrl")
-    .orElse("https://sync-in-it.onrender.com").get()
+    .orElse("https://sync-in-it-temp.onrender.com").get()
 
 android {
     signingConfigs {

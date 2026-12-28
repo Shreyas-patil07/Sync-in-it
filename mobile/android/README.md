@@ -1,5 +1,7 @@
 # Sync In It — Native Android
 
+> Temporary migration build: uses the secondary Render room server. The original production branch remains unchanged.
+
 **Status:** Native Android audio client with background playback and room chat.  
 **Package:** com.syncinit.mobile  
 **Minimum Android:** API 26  
@@ -44,11 +46,11 @@ Use Gradle 8.13 with JDK 17:
 
 The APK is produced at app/build/outputs/apk/debug/app-debug.apk.
 
-The signaling URL defaults to wss://sync-in-it.onrender.com/signal/native/v1. Override it with:
+The signaling URL defaults to wss://sync-in-it-temp.onrender.com/signal/native/v1. Override it with:
 
     gradle -PsyncInItSignalingUrl=wss://your-host/signal/native/v1 assembleDebug
 
-The media base URL defaults to https://sync-in-it.onrender.com. Override it with:
+The media base URL defaults to https://sync-in-it-temp.onrender.com. Override it with:
 
     gradle -PsyncInItMediaBaseUrl=https://your-host assembleDebug
 

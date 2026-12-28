@@ -45,7 +45,7 @@ jobs:
           retention-days: 14
 
       - name: Prepare permanent release signing key
-        if: ${{ github.event_name != 'pull_request' && (startsWith(github.ref, 'refs/heads/release/') || contains(github.event.head_commit.message, '[publish-native-android-preview]') || contains(github.event.head_commit.message, '[publish-native-android-production]')) }}
+        if: ${{ github.event_name != 'pull_request' && (github.ref == 'refs/heads/fix/temporary-native-render-endpoints-20261228' || startsWith(github.ref, 'refs/heads/release/') || contains(github.event.head_commit.message, '[publish-native-android-preview]') || contains(github.event.head_commit.message, '[publish-native-android-production]')) }}
         env:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
         run: |
@@ -55,7 +55,7 @@ jobs:
           test -s "$RUNNER_TEMP/syncinit-release.jks"
 
       - name: Assemble signed release APK
-        if: ${{ github.event_name != 'pull_request' && (startsWith(github.ref, 'refs/heads/release/') || contains(github.event.head_commit.message, '[publish-native-android-preview]') || contains(github.event.head_commit.message, '[publish-native-android-production]')) }}
+        if: ${{ github.event_name != 'pull_request' && (github.ref == 'refs/heads/fix/temporary-native-render-endpoints-20261228' || startsWith(github.ref, 'refs/heads/release/') || contains(github.event.head_commit.message, '[publish-native-android-preview]') || contains(github.event.head_commit.message, '[publish-native-android-production]')) }}
         working-directory: mobile/android
         env:
           ANDROID_KEYSTORE_PATH: ${{ runner.temp }}/syncinit-release.jks
@@ -70,7 +70,7 @@ jobs:
                     gradle --no-daemon --stacktrace assembleRelease
 
       - name: Upload signed release APK
-        if: ${{ github.event_name != 'pull_request' && (startsWith(github.ref, 'refs/heads/release/') || contains(github.event.head_commit.message, '[publish-native-android-preview]') || contains(github.event.head_commit.message, '[publish-native-android-production]')) }}
+        if: ${{ github.event_name != 'pull_request' && (github.ref == 'refs/heads/fix/temporary-native-render-endpoints-20261228' || startsWith(github.ref, 'refs/heads/release/') || contains(github.event.head_commit.message, '[publish-native-android-preview]') || contains(github.event.head_commit.message, '[publish-native-android-production]')) }}
         uses: actions/upload-artifact@v7
         with:
           name: sync-in-it-native-android-signed

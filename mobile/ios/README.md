@@ -1,5 +1,7 @@
 # Sync In It — Native iOS
 
+> Temporary migration build: uses the secondary Render room server. The original production branch remains unchanged.
+
 **Status:** Native iOS implementation started. Android is the behavior and feature-parity reference.  
 **Platform:** iOS 17+  
 **UI:** SwiftUI + Geist  
@@ -37,8 +39,8 @@ The iOS app follows the Android app's room workflow and interaction model:
 
 No separate iOS backend is introduced. The app connects to:
 
-- WebSocket: wss://sync-in-it.onrender.com/signal/native/v1
-- Media API: https://sync-in-it.onrender.com
+- WebSocket: wss://sync-in-it-temp.onrender.com/signal/native/v1
+- Media API: https://sync-in-it-temp.onrender.com
 
 ## Build from Windows
 

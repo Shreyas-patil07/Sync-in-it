@@ -5,8 +5,8 @@ import Darwin
 enum NativeProtocol {
     static let version = 1
     static let platform = "ios"
-    static let signalingURL = URL(string: "wss://sync-in-it.onrender.com/signal/native/v1")!
-    static let mediaBaseURL = URL(string: "https://sync-in-it.onrender.com")!
+    static let signalingURL = URL(string: "wss://sync-in-it-temp.onrender.com/signal/native/v1")!
+    static let mediaBaseURL = URL(string: "https://sync-in-it-temp.onrender.com")!
     static let requiredCapabilities: Set<String> = [
         "rooms", "shared-audio", "scheduled-playback", "ntp-clock", "chat"
     ]
