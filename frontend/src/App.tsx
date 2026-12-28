@@ -554,7 +554,7 @@ export default function App() {
     <Header page={page} navigate={navigate} theme={theme} onThemeChange={changeTheme} />
     {page === 'home' && <Home navigate={navigate} />}
     {page === 'lite' && (
-      <Suspense fallback={<main id="main-content" className="browser-room-page"><div className="shell" role="status">Loading Sync In It Lite…</div></main>}>
+      <Suspense fallback={<main id="main-content" className="lite-page" style={{ minHeight: '100vh', paddingTop: 112 }}><div className="shell" role="status">Loading Sync In It Lite…</div></main>}>
         <BrowserRoom />
       </Suspense>
     )}
@@ -563,3 +563,4 @@ export default function App() {
     <Footer />
   </div>;
 }
+

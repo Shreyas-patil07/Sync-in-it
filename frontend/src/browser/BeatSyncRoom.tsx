@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { PointerEvent as ReactPointerEvent } from 'react';
-import './browser-room.css';
+import { ArrowDown, ArrowUp, AudioLines, Check, ChevronDown, Copy, Headphones, ListMusic, LogOut, MessageCircle, Music2, Pause, Play, Plus, Radio, Repeat, Search, Send, Settings2, Shuffle, SkipBack, SkipForward, Trash2, Users, Volume2 } from 'lucide-react';
+import './lite-room.css';
 import { estimateClock, makeClockSample, type ClockFit, type ClockProbeSample } from './clockSync';
 
 type Role = 'idle' | 'host' | 'speaker';
@@ -119,6 +120,7 @@ export default function BeatSyncRoom() {
   const [myPosition, setMyPosition] = useState({ x: 50, y: 50 });
   const [chat, setChat] = useState<ChatItem[]>([]);
   const [chatDraft, setChatDraft] = useState('');
+  const chatLogRef = useRef<HTMLDivElement>(null);
   const [clockFit, setClockFit] = useState<ClockFit | null>(null);
   const [clockReady, setClockReady] = useState(false);
   const [loadingTrackIds, setLoadingTrackIds] = useState<string[]>([]);
@@ -976,113 +978,150 @@ export default function BeatSyncRoom() {
     }
   }, [selectedTrackId, tracks]);
 
+  const connected = socketRef.current?.readyState === WebSocket.OPEN;
+  const isPlaying = playback.status === 'playing';
+  const readiness = !connected ? 'Disconnected' : !selectedTrack ? 'Waiting for tracks' : !clockReady ? 'Syncing clock' : peers.length === 0 || loadedCount < peers.length ? 'Waiting for devices' : !loadedTrackIds.includes(selectedTrack.id) ? 'Loading track' : isPlaying ? 'Playing' : 'Ready';
+  const copyRoomCode = async () => {
+    try {
+      await navigator.clipboard.writeText(roomCode);
+      setError('');
+      setStatus('Room code copied.');
+    } catch {
+      setError('Could not copy the code. Select and copy it manually.');
+    }
+  };
+
+  const seek = (value: number) => {
+    if (!selectedTrack || !canControl) return;
+    if (isPlaying) void playTrack(selectedTrack.id, value);
+    else void request('seek-paused', { trackId: selectedTrack.id, trackPositionSeconds: value }).catch((cause) => setError(errorMessage(cause)));
+  };
+
+  useEffect(() => {
+    const log = chatLogRef.current;
+    if (log) log.scrollTop = log.scrollHeight;
+  }, [chat, role]);
+
+  const showFeedback = Boolean(error || (role !== 'idle' && status) || (status && status !== 'Create a room or join an existing room.' && status !== 'Disconnected.'));
+  const feedback = showFeedback && <div className={'lite-feedback' + (error ? ' has-error' : '')} role={error ? 'alert' : 'status'}>{error || status}</div>;
+
   return (
-    <main id="main-content" className="browser-room-page">
-      <section className="browser-room-hero shell">
-        <div className="browser-room-layout">
-          <section className="browser-room-panel browser-room-main">
-            {role === 'idle' ? (
-              <div className="browser-room-idle">
-                <div className="browser-room-section">
-                  <div className="browser-section-title">
-                    <span>DEVICE IDENTITY</span>
-                    <h2>Join the same listening room.</h2>
-                    <p>Choose a name shown to the other devices in this room.</p>
-                  </div>
-                  <input className="browser-text-input" maxLength={32} value={username} onChange={(event) => setUsername(event.target.value)} placeholder="Your device name" />
-                </div>
-                <div className="browser-room-role-grid">
-                  <button className="browser-role-card browser-role-primary" disabled={busy} onClick={() => void createRoom()}>
-                    <span className="browser-role-number">01 / HOST</span><strong>Create a room</strong><small>Upload tracks and control the shared queue.</small>
-                  </button>
-                  <div className="browser-role-card browser-role-join">
-                    <span className="browser-role-number">02 / SPEAKER</span><strong>Join a room</strong>
-                    <input className="browser-text-input" maxLength={8} autoCapitalize="characters" value={joinCode} onChange={(event) => setJoinCode(event.target.value.toUpperCase().replace(/[^A-Z2-9]/g, ''))} placeholder="8-character code" />
-                    <button className="button button-lite" disabled={busy} onClick={() => void joinRoom()}>Join room</button>
-                  </div>
-                </div>
-                <div className="browser-room-section">
-                  <button className="button button-quiet" onClick={() => void loadActiveRooms()}>Discover active rooms</button>
-                  {showRooms && <div className="bs-active-rooms">
-                    {activeRooms.length === 0 ? <p>No active rooms found.</p> : activeRooms.map((room) => (
-                      <button key={String(room.roomCode)} onClick={() => { setJoinCode(String(room.roomCode)); void joinRoom(String(room.roomCode)); }}>
-                        <strong>{String(room.roomCode)}</strong><span>{String(room.listeners)} Speakers · {String(room.trackCount)} tracks</span>
-                      </button>
-                    ))}
-                  </div>}
-                </div>
+    <main id="main-content" className="lite-page">
+      {role === 'idle' ? (
+        <section className="lite-lobby" aria-label="Create or join a listening room">
+          <div className="lite-lobby-heading">
+            <div className="lite-lobby-icon"><Headphones size={29} aria-hidden="true" /></div>
+            <h1>Listen together</h1>
+            <p>Host a room or join one to play music in sync.</p>
+          </div>
+          <label className="lite-field">Device name
+            <input className="lite-input" maxLength={32} value={username} onChange={(event) => setUsername(event.target.value)} placeholder="Your device name" autoComplete="off" />
+          </label>
+          <div className="lite-lobby-options">
+            <section className="lite-panel lite-lobby-option">
+              <Radio size={24} aria-hidden="true" />
+              <h2>Create a room</h2>
+              <p>Start a session, add tracks and invite other devices.</p>
+              <button className="lite-button lite-primary" disabled={busy} onClick={() => void createRoom().catch(() => undefined)}><Plus size={18} aria-hidden="true" /> {busy ? 'Connecting…' : 'Create room'}</button>
+            </section>
+            <form className="lite-panel lite-lobby-option" onSubmit={(event) => { event.preventDefault(); if (!busy) void joinRoom(); }}>
+              <Headphones size={24} aria-hidden="true" />
+              <h2>Join a room</h2>
+              <p>Enter the room code from your host.</p>
+              <div className="lite-join">
+                <input className="lite-input lite-code-input" aria-label="Room code" maxLength={8} autoCapitalize="characters" autoComplete="off" value={joinCode} onChange={(event) => setJoinCode(event.target.value.toUpperCase().replace(/[^A-Z2-9]/g, ''))} placeholder="8-character code" required />
+                <button className="lite-button lite-secondary" disabled={busy || joinCode.length !== 8}>Join</button>
               </div>
-            ) : (
-              <div className="browser-active-room">
-                <div className="browser-active-topline">
-                  <div><span className="browser-role-number">{role === 'host' ? 'HOST / ROOM CONTROLLER' : 'SPEAKER / LOCAL PLAYER'}</span><h2>{role === 'host' ? 'Your shared listening room' : 'Connected to the shared room'}</h2></div>
-                  <span className="browser-live-indicator"><i /> {playback.status === 'playing' ? 'PLAYING' : 'READY'}</span>
+            </form>
+          </div>
+          <div className="lite-discover">
+            <button className="lite-button lite-quiet" aria-expanded={showRooms} disabled={busy} onClick={() => void loadActiveRooms()}><Users size={17} aria-hidden="true" /> Discover active rooms <ChevronDown size={16} aria-hidden="true" /></button>
+            {showRooms && <div className="bs-active-rooms">
+              {activeRooms.length === 0 ? <p>No active rooms found.</p> : activeRooms.map((room) => (
+                <button key={String(room.roomCode)} disabled={busy} onClick={() => { setJoinCode(String(room.roomCode)); void joinRoom(String(room.roomCode)); }}>
+                  <strong>{String(room.roomCode)}</strong><span>{String(room.listeners)} speakers · {String(room.trackCount)} tracks</span>
+                </button>
+              ))}
+            </div>}
+          </div>
+          {feedback}
+        </section>
+      ) : (
+        <section className="lite-workspace">
+          <header className="lite-room-header">
+            <div className="lite-room-identity">
+              <div className="lite-room-emblem"><AudioLines size={24} aria-hidden="true" /></div>
+              <div>
+                <h1>Listening room</h1>
+                <div className="lite-room-meta"><span className={'lite-dot' + (connected ? ' is-online' : '')} /> {connected ? 'Connected' : 'Disconnected'} <span aria-hidden="true">·</span> {role === 'host' ? 'You’re the host' : 'Joined as speaker'}</div>
+              </div>
+            </div>
+            <div className="lite-room-actions">
+              <div className="lite-room-code"><span>Room code</span><strong>{roomCode}</strong><button className="lite-icon-button" aria-label="Copy room code" title="Copy room code" onClick={() => void copyRoomCode()}><Copy size={17} aria-hidden="true" /></button></div>
+              <button className="lite-button lite-leave" onClick={() => closeSession()}><LogOut size={17} aria-hidden="true" /> <span>Leave room</span></button>
+            </div>
+          </header>
+          {feedback}
+          <div className="lite-room-grid">
+            <div className="lite-main-column">
+              <section className="lite-panel lite-player" aria-label="Room player">
+                <div className="lite-player-heading">
+                  <div className={'lite-track-art' + (isPlaying ? ' is-playing' : '')}><Music2 size={41} strokeWidth={1.55} aria-hidden="true" /></div>
+                  <div className="lite-track-info">
+                    <span className="lite-player-label">{isPlaying ? 'Now playing' : 'Room player'}</span>
+                    <h2 title={selectedTrack?.name}>{selectedTrack?.name ?? 'No track selected'}</h2>
+                    <p>{selectedTrack?.artist || (selectedTrack ? formatBytes(selectedTrack.size) : 'Add tracks to start listening.')}</p>
+                    <div className="lite-readiness"><span className={'lite-dot' + (connected && clockReady ? ' is-online' : '')} /> {readiness}{selectedTrack && <span> · {loadedCount}/{peers.length} devices ready</span>}</div>
+                  </div>
                 </div>
-                <div className="browser-room-code">
-                  <strong>{roomCode}</strong>
-                  <button className="button button-secondary" onClick={() => void navigator.clipboard?.writeText(roomCode)}>Copy code</button>
-                  <span className="browser-room-code-label">ROOM CODE</span>
-                </div>
-
-                {role === 'host' && (
-                  <div className="browser-room-section">
-                    <div className="browser-section-title"><span>UPLOAD TO SHARED QUEUE</span><h2>Make audio available to every device.</h2></div>
-                    <label className="bs-upload">
-                      <input type="file" accept="audio/*" disabled={busy} multiple onChange={(event) => { if (event.target.files?.length) void uploadFiles(event.target.files); event.currentTarget.value = ''; }} />
-                      <strong>Choose audio files</strong><span>Up to {MAX_QUEUE_FILES} files in one selection · max 40 MB per track</span>
-                    </label>
-                    {busy && <p className="browser-inline-note">Preparing a track…</p>}
-                  </div>
-                )}
-
-                <section className="bs-player">
-                  <div className="bs-now-playing">
-                    <span>NOW PLAYING</span>
-                    <strong>{selectedTrack?.name ?? 'Choose a track from the queue'}</strong>
-                    <small>{clockFit ? 'Clock residual ' + clockFit.residualMs.toFixed(2) + ' ms · RTT ' + clockFit.rttMedianMs.toFixed(1) + ' ms' : 'Acquiring the room clock…'}</small>
-                  </div>
-                  <div className="bs-controls">
-                    <button className="button button-quiet" disabled={!canControl || tracks.length < 2} onClick={() => skipTrack(-1)}>Previous</button>
-                    <button className="button button-primary" disabled={!canControl || (!canPlay && playback.status !== 'playing')} onClick={() => void togglePlayback()}>{playback.status === 'playing' ? 'Pause' : 'Play'} <span aria-hidden="true">→</span></button>
-                    <button className="button button-quiet" disabled={!canControl || tracks.length < 2} onClick={() => skipTrack(1)}>Next</button>
-                  </div>
+                <div className="lite-transport">
                   <div className="bs-progress">
                     <span>{formatTime(currentTime)}</span>
-                    <input type="range" min="0" max={Math.max(1, duration)} step="0.05" value={Math.min(currentTime, duration || 0)} disabled={!selectedTrack || !canControl} onChange={(event) => setCurrentTime(Number(event.target.value))} onPointerUp={(event) => { const value = Number((event.target as HTMLInputElement).value); if (!selectedTrack) return; if (playback.status === 'playing') void playTrack(selectedTrack.id, value); else void request('seek-paused', { trackId: selectedTrack.id, trackPositionSeconds: value }).catch((cause) => setError(errorMessage(cause))); }} />
+                    <input type="range" aria-label="Playback position" min="0" max={Math.max(1, duration)} step="0.05" value={Math.min(currentTime, duration || 0)} disabled={!selectedTrack || !canControl} onChange={(event) => setCurrentTime(Number(event.target.value))} onPointerUp={(event) => seek(Number(event.currentTarget.value))} onKeyUp={(event) => { if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End', 'PageUp', 'PageDown'].includes(event.key)) seek(Number(event.currentTarget.value)); }} />
                     <span>{formatTime(duration)}</span>
                   </div>
-                  <div className="bs-playback-options">
-                    <label><input type="checkbox" checked={shuffle} disabled={!canControl} onChange={(event) => setShuffle(event.target.checked)} /> Shuffle</label>
-                    <label><input type="checkbox" checked={repeat} disabled={!canControl} onChange={(event) => setRepeat(event.target.checked)} /> Repeat queue</label>
-                    <label>My output <input type="range" min="0" max="100" value={Math.round(volume * 100)} onChange={(event) => { const next = Number(event.target.value) / 100; setVolume(next); if (masterGainRef.current && audioContextRef.current) masterGainRef.current.gain.setTargetAtTime(next, audioContextRef.current.currentTime, 0.03); }} /></label>
+                  <div className="lite-transport-row">
+                    <div className="lite-controls">
+                      <button className="lite-icon-button lite-toggle" aria-label="Shuffle" title="Shuffle" aria-pressed={shuffle} disabled={!canControl} onClick={() => setShuffle((value) => !value)}><Shuffle size={19} aria-hidden="true" /></button>
+                      <button className="lite-icon-button" aria-label="Previous track" title="Previous track" disabled={!canControl || tracks.length < 2} onClick={() => skipTrack(-1)}><SkipBack size={22} fill="currentColor" aria-hidden="true" /></button>
+                      <button className="lite-play" aria-label={isPlaying ? 'Pause' : 'Play'} title={isPlaying ? 'Pause' : 'Play'} disabled={!canControl || (!canPlay && !isPlaying)} onClick={() => void togglePlayback()}>{isPlaying ? <Pause size={24} fill="currentColor" aria-hidden="true" /> : <Play size={24} fill="currentColor" aria-hidden="true" />}</button>
+                      <button className="lite-icon-button" aria-label="Next track" title="Next track" disabled={!canControl || tracks.length < 2} onClick={() => skipTrack(1)}><SkipForward size={22} fill="currentColor" aria-hidden="true" /></button>
+                      <button className="lite-icon-button lite-toggle" aria-label="Repeat queue" title="Repeat queue" aria-pressed={repeat} disabled={!canControl} onClick={() => setRepeat((value) => !value)}><Repeat size={19} aria-hidden="true" /></button>
+                    </div>
+                    <label className="lite-volume"><Volume2 size={19} aria-hidden="true" /><input type="range" aria-label="My device volume" min="0" max="100" value={Math.round(volume * 100)} onChange={(event) => { const next = Number(event.target.value) / 100; setVolume(next); if (masterGainRef.current && audioContextRef.current) masterGainRef.current.gain.setTargetAtTime(next, audioContextRef.current.currentTime, 0.03); }} /><span>{Math.round(volume * 100)}%</span></label>
                   </div>
-                </section>
+                  {!canControl && <p className="lite-note">Playback is controlled by the host.</p>}
+                </div>
+              </section>
 
-                <div className="browser-room-section">
-                  <div className="browser-section-title"><span>ROOM QUEUE</span><h2>{tracks.length} audio source{tracks.length === 1 ? '' : 's'}</h2><p>Every device loads each source independently. Playback is enabled only when every connected member reports ready.</p></div>
-                  {tracks.length === 0 ? <p className="browser-empty-peers">The Host has not uploaded a track yet.</p> : (
+              <section className="lite-panel lite-queue-panel" aria-label="Session playlist">
+                <div className="lite-panel-heading">
+                  <div><h2>Session playlist <span className="lite-count">{tracks.length}</span></h2><p>Shared with all connected devices.</p></div>
+                  {role === 'host' && <label className={'lite-button lite-primary lite-upload' + (busy ? ' is-disabled' : '')}><Plus size={18} aria-hidden="true" /> {busy ? 'Preparing…' : 'Add files'}<input type="file" aria-label="Add audio files" accept="audio/*" disabled={busy} multiple onChange={(event) => { if (event.target.files?.length) void uploadFiles(event.target.files); event.currentTarget.value = ''; }} /></label>}
+                </div>
+                  {tracks.length === 0 ? <div className="lite-empty"><ListMusic size={25} aria-hidden="true" /><strong>Your queue is empty</strong><p>{role === 'host' ? 'Add audio files to get the room listening.' : 'Waiting for the host to add tracks.'}</p></div> : (
                     <div className="bs-queue">
                       {tracks.map((track, index) => {
                         const ready = peers.filter((peer) => peer.readyTrackIds.includes(track.id)).length;
                         const ownReady = loadedTrackIds.includes(track.id);
                         const loading = loadingTrackIds.includes(track.id);
                         return <div className={selectedTrack?.id === track.id ? 'bs-track is-selected' : 'bs-track'} key={track.id}>
-                          <button className="bs-track-select" onClick={() => { setSelectedTrackId(track.id); if (canControl) void request('select-track', { trackId: track.id }); }}>
-                            <span>{String(index + 1).padStart(2, '0')}</span><strong>{track.name}</strong><small>{formatBytes(track.size)} · {ready}/{peers.length} devices ready</small>
+                          <button className="bs-track-select" aria-current={selectedTrack?.id === track.id ? 'true' : undefined} onClick={() => { setSelectedTrackId(track.id); if (canControl) void request('select-track', { trackId: track.id }).catch((cause) => setError(errorMessage(cause))); }}>
+                            <span>{selectedTrack?.id === track.id ? <AudioLines size={16} aria-hidden="true" /> : index + 1}</span><strong title={track.name}>{track.name}</strong><small>{formatBytes(track.size)} · {ready}/{peers.length} devices ready</small>
                           </button>
-                          <span className={ownReady ? 'bs-track-state is-ready' : 'bs-track-state'}>{ownReady ? 'READY' : loading ? 'LOADING' : 'WAITING'}</span>
+                          <span className={ownReady ? 'bs-track-state is-ready' : 'bs-track-state'}>{ownReady ? 'Ready' : loading ? 'Loading' : 'Waiting'}</span>
                           {role === 'host' && <div className="bs-track-actions">
-                            <button className="button button-quiet" disabled={index === 0} aria-label={`Move ${track.name} up`} onClick={() => {
+                            <button className="lite-icon-button" disabled={index === 0} aria-label={`Move ${track.name} up`} onClick={() => {
                               const reordered = [...tracks];
                               [reordered[index - 1], reordered[index]] = [reordered[index], reordered[index - 1]];
                               void request('reorder-tracks', { trackIds: reordered.map((item) => item.id) }).catch((cause) => setError(errorMessage(cause)));
-                            }}>↑</button>
-                            <button className="button button-quiet" disabled={index === tracks.length - 1} aria-label={`Move ${track.name} down`} onClick={() => {
+                            }}><ArrowUp size={16} aria-hidden="true" /></button>
+                            <button className="lite-icon-button" disabled={index === tracks.length - 1} aria-label={`Move ${track.name} down`} onClick={() => {
                               const reordered = [...tracks];
                               [reordered[index], reordered[index + 1]] = [reordered[index + 1], reordered[index]];
                               void request('reorder-tracks', { trackIds: reordered.map((item) => item.id) }).catch((cause) => setError(errorMessage(cause)));
-                            }}>↓</button>
-                            <button className="button button-quiet" onClick={() => { void request('remove-track', { trackId: track.id }).catch((cause) => setError(errorMessage(cause))); }}>Remove</button>
+                            }}><ArrowDown size={16} aria-hidden="true" /></button>
+                            <button className="lite-icon-button lite-remove" aria-label={`Remove ${track.name}`} onClick={() => { void request('remove-track', { trackId: track.id }).catch((cause) => setError(errorMessage(cause))); }}><Trash2 size={16} aria-hidden="true" /></button>
                           </div>}
                           {track.provider === 'jamendo' && <small className="bs-track-credit">{track.artist} · <a href={track.sourcePageUrl} target="_blank" rel="noopener noreferrer">Jamendo</a> · <a href={track.licenseUrl} target="_blank" rel="noopener noreferrer">{track.license}</a></small>}
                           {track.provider === 'manual' && <small className="bs-track-credit">{track.artist ? track.artist + ' · ' : ''}User-imported file</small>}
@@ -1090,22 +1129,81 @@ export default function BeatSyncRoom() {
                       })}
                     </div>
                   )}
-                </div>
 
-                <div className="browser-room-section">
-                  <div className="browser-section-title"><span>DEVICE CLOCK & OUTPUT</span><h2>Timing controls</h2><p>Clock offset and network RTT are estimated continuously. Nudge is local to this device and does not change the other Speakers.</p></div>
+                {role === 'host' && <p className="lite-note lite-upload-note">Up to {MAX_QUEUE_FILES} files per selection · 40 MB per track</p>}
+                {role === 'host' && <details className="lite-details lite-search-panel">
+                  <summary><Search size={18} aria-hidden="true" /><span>Find music</span><ChevronDown size={17} aria-hidden="true" /></summary>
+                  <div className="lite-details-body">
+                  <p className="lite-note">{searchMode === 'catalog' ? 'Download opens YTMP3 in a new tab with the title and artist. Check the recording, then return and import a file you have permission to share.' : 'Search independent music with artist-approved downloads on Jamendo.'}</p>
+                  <div className="bs-search-modes" role="group" aria-label="Music search source">
+                    {(['catalog', 'jamendo'] as const).map((mode) => <button key={mode} type="button" aria-pressed={searchMode === mode} disabled={searchBusy || busy} className={'lite-button lite-secondary' + (searchMode === mode ? ' is-active' : '')} onClick={() => { if (mode !== searchMode) { setSearchMode(mode); setSearchResults([]); setSearchUnavailable(''); } }}>{mode === 'catalog' ? 'Song discovery' : 'Jamendo downloads'}</button>)}
+                  </div>
+                  <div className="bs-search"><input type="search" className="lite-input" aria-label="Search song title or artist" value={searchQuery} maxLength={120} disabled={searchBusy} onChange={(event) => setSearchQuery(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter' && !searchBusy) void searchMusic(); }} placeholder="Search song title or artist" /><button className="lite-button lite-secondary" disabled={searchBusy || !searchQuery.trim()} onClick={() => void searchMusic()}>{searchBusy ? 'Searching…' : 'Search'}</button></div>
+                  <input ref={manualFileRef} type="file" hidden accept="audio/*,video/*,.mp3,.m4a,.aac,.wav,.ogg,.opus,.flac,.mp4,.mkv,.webm,.mov" onChange={(event) => {
+                    const file = event.currentTarget.files?.[0];
+                    const selection = manualSelectionRef.current;
+                    event.currentTarget.value = '';
+                    manualSelectionRef.current = null;
+                    if (file && selection) void importManualFile(file, selection);
+                  }} />
+                  {searchUnavailable && <p className="lite-note">{searchUnavailable}</p>}
+                  {searchMode === 'catalog' && searchResults.length > 0 && <p className="lite-note">Metadata only · Select an audio or video file (max 40 MB, 10 minutes). The chosen title and artist label your imported file; the recording is not verified by audio fingerprint.</p>}
+                  {searchResults.map((item, index) => <div className="bs-search-result" key={String(item.id ?? index) + ':' + index}>
+                    <span><strong>{String(item.title ?? 'Track')}</strong>{searchMode === 'jamendo'
+                      ? <small>{String(item.creator ?? '')} · <a href={String(item.source_page_url)} target="_blank" rel="noopener noreferrer">Jamendo</a> · <a href={String(item.license_url)} target="_blank" rel="noopener noreferrer">{String(item.license ?? '')}</a></small>
+                      : <small>{String(item.artist ?? '')}{typeof item.duration === 'number' ? ' · ' + formatTime(item.duration / 1000) : ''}</small>}</span>
+                    {searchMode === 'jamendo'
+                      ? <button className="lite-button lite-quiet" disabled={busy || item.download_allowed !== true} onClick={() => void addMusicResult(item)}>{item.download_allowed !== true ? 'Download unavailable' : busy ? 'Downloading…' : 'Add to queue'}</button>
+                      : <div className="bs-search-actions"><a className="lite-button lite-quiet" href={catalogSourceUrl(item)} target="_blank" rel="noopener noreferrer">Find source</a><a className="lite-button lite-secondary" href={downloadSearchUrl(item)} target="_blank" rel="noopener noreferrer" aria-label={'Download via YTMP3 in a new tab for ' + String(item.title)}>Download ↗</a><button className="lite-button lite-secondary" disabled={busy} onClick={() => chooseManualFile(item)}>Import file</button></div>}
+                  </div>)}
+
+                  </div>
+                </details>}
+              </section>
+            </div>
+
+            <aside className="lite-side-column" aria-label="Room activity">
+              <section className="lite-panel lite-devices-panel">
+                <div className="lite-panel-heading"><div><h2><Users size={19} aria-hidden="true" /> Devices <span className="lite-count">{peers.length}</span></h2></div></div>
+                <div className="lite-device-list">
+                  {peers.length === 0 && <p className="lite-note">Waiting for devices…</p>}
+                  {peers.map((peer) => {
+                    const isSelf = peer.peerId === peerIdRef.current;
+                    const ready = selectedTrack && peer.readyTrackIds.includes(selectedTrack.id);
+                    return <div key={peer.peerId} className="lite-device">
+                      <div className="lite-device-avatar">{peer.role === 'host' ? <Radio size={19} aria-hidden="true" /> : <Headphones size={19} aria-hidden="true" />}</div>
+                      <div className="lite-device-info"><strong title={peer.username}>{peer.username}{isSelf ? ' (you)' : ''}</strong><small>{peer.role === 'host' ? 'Host' : 'Speaker'} · {peer.rttMs ? peer.rttMs.toFixed(0) + ' ms RTT' : 'Syncing'}</small></div>
+                      {ready ? <span className="lite-device-ready" title="Track ready" aria-label="Track ready"><Check size={17} aria-hidden="true" /></span> : <span className="lite-dot" title={selectedTrack ? 'Waiting for track' : 'No track selected'} />}
+                    </div>;
+                  })}
+                </div>
+                <div className="lite-device-footer"><span>Room clock</span><strong>{clockReady ? 'Stable' : 'Acquiring'}{clockFit && <small> · {clockFit.rttMedianMs.toFixed(0)} ms RTT</small>}</strong></div>
+              </section>
+              <section className="lite-panel lite-chat-panel">
+                <div className="lite-panel-heading"><h2><MessageCircle size={19} aria-hidden="true" /> Room chat</h2></div>
+                  <div className="bs-chat-log" ref={chatLogRef} role="log" aria-live="polite" aria-relevant="additions">{chat.length === 0 ? <p className="bs-chat-empty">No messages yet.</p> : chat.map((item) => <p key={item.id}><strong>{item.username}</strong><span>{item.message}</span></p>)}</div>
+                  <div className="bs-search"><input type="text" className="lite-input" aria-label="Room chat message" autoComplete="off" value={chatDraft} maxLength={500} onChange={(event) => setChatDraft(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter') void sendChat(); }} placeholder="Send a room message" /><button className="lite-icon-button lite-send" aria-label="Send message" onClick={() => void sendChat()} disabled={!chatDraft.trim()}><Send size={18} aria-hidden="true" /></button></div>
+
+              </section>
+            </aside>
+
+            <details className="lite-panel lite-settings lite-details">
+              <summary><Settings2 size={21} aria-hidden="true" /><span>Audio & room settings<small>Timing, spatial audio, metronome and permissions</small></span><ChevronDown size={19} aria-hidden="true" /></summary>
+              <div className="lite-settings-grid">
+                <div className="lite-settings-group">
+                  <div><h3>Timing & output</h3><p>Timing nudge affects only this device.</p></div>
                   <div className="bs-timing-grid">
-                    <div><span>Clock readiness</span><b>{clockReady ? 'STABLE' : 'ACQUIRING'}</b></div>
+                    <div><span>Clock readiness</span><b>{clockReady ? 'Stable' : 'Acquiring'}</b></div>
                     <div><span>Clock residual</span><b>{clockFit ? clockFit.residualMs.toFixed(2) + ' ms' : '—'}</b></div>
                     <div><span>Round trip</span><b>{clockFit ? clockFit.rttMedianMs.toFixed(1) + ' ms' : '—'}</b></div>
                     <div><span>Clock skew</span><b>{clockFit ? clockFit.skewPpm.toFixed(1) + ' ppm' : '—'}</b></div>
                   </div>
                   <label className="bs-slider">Timing nudge <b>{nudgeMs > 0 ? '+' : ''}{nudgeMs} ms</b><input type="range" min="-500" max="500" step="1" value={nudgeMs} onChange={(event) => applyNudge(Number(event.target.value))} /></label>
-                  <label className="bs-slider">Low-pass cutoff <b>{lowPassFrequency >= 20_000 ? 'Off' : lowPassFrequency.toLocaleString() + ' Hz'}</b><input type="range" min="500" max="20_000" step="100" value={lowPassFrequency} disabled={!canControl} onChange={(event) => { const next = Number(event.target.value); setLowPassFrequency(next); try { send('set-low-pass', { frequency: next }); } catch { /* disconnected */ } }} /></label>
+                  <label className="bs-slider">Low-pass cutoff <b>{lowPassFrequency >= 20_000 ? 'Off' : lowPassFrequency.toLocaleString() + ' Hz'}</b><input type="range" min="500" max={20_000} step="100" value={lowPassFrequency} disabled={!canControl} onChange={(event) => { const next = Number(event.target.value); setLowPassFrequency(next); try { send('set-low-pass', { frequency: next }); } catch { /* disconnected */ } }} /></label>
                 </div>
 
-                <div className="browser-room-section">
-                  <div className="browser-section-title"><span>SPATIAL AUDIO</span><h2>Place devices in a room.</h2><p>Move your device and the virtual listening point. Per-device gain and stereo pan are computed from their relative positions.</p></div>
+                <div className="lite-settings-group">
+                  <div><h3>Spatial audio</h3><p>Position devices to adjust their relative gain and stereo pan.</p></div>
                   <div className="bs-spatial-layout">
                     <div className="bs-spatial-stage" onPointerDown={movePosition} onPointerMove={movePosition}>
                       {peers.map((peer, index) => <span key={peer.peerId} className={peer.peerId === peerIdRef.current ? 'bs-spatial-peer is-self' : 'bs-spatial-peer'} style={{ left: peer.position.x + '%', top: peer.position.y + '%' }}>{index + 1}</span>)}
@@ -1113,16 +1211,15 @@ export default function BeatSyncRoom() {
                     </div>
                     <div className="bs-spatial-controls">
                       <label><input type="checkbox" checked={spatialEnabled} disabled={!canControl} onChange={(event) => { setSpatialEnabled(event.target.checked); try { send('set-spatial-enabled', { enabled: event.target.checked }); } catch { /* disconnected */ } }} /> Enable spatial audio</label>
-                      {role === 'host' && <button className="button button-quiet" onClick={() => setShowRooms((value) => !value)}>{showRooms ? 'Hide' : 'Show'} room participants</button>}
-                      <small>Drag the device marker to set your position. Drag the listener marker by moving it with the controls below.</small>
+                      <small>Tap or drag in the map to move your device. Use the sliders to position the listener.</small>
                       <label>Listener X <input type="range" min="0" max="100" value={listenerPosition.x} disabled={!canControl} onChange={(event) => { const x = Number(event.target.value); setListenerPosition((old) => ({ ...old, x })); try { send('set-listener-position', { x, y: listenerPosition.y }); } catch { /* disconnected */ } }} /></label>
                       <label>Listener Y <input type="range" min="0" max="100" value={listenerPosition.y} disabled={!canControl} onChange={(event) => { const y = Number(event.target.value); setListenerPosition((old) => ({ ...old, y })); try { send('set-listener-position', { x: listenerPosition.x, y }); } catch { /* disconnected */ } }} /></label>
                     </div>
                   </div>
                 </div>
 
-                <div className="browser-room-section">
-                  <div className="browser-section-title"><span>METRONOME</span><h2>Keep a shared beat.</h2></div>
+                <div className="lite-settings-group">
+                  <h3>Metronome</h3>
                   <div className="bs-metronome">
                     <label><input type="checkbox" checked={metronomeEnabled} disabled={!canControl} onChange={(event) => { const enabled = event.target.checked; setMetronomeEnabled(enabled); try { send('set-metronome', { enabled, bpm: metronomeBpm }); } catch { /* disconnected */ } }} /> Enable click</label>
                     <label>BPM <input type="range" min="30" max="240" value={metronomeBpm} disabled={!canControl} onChange={(event) => { const bpm = Number(event.target.value); setMetronomeBpm(bpm); try { send('set-metronome', { enabled: metronomeEnabled, bpm }); } catch { /* disconnected */ } }} /></label>
@@ -1131,60 +1228,19 @@ export default function BeatSyncRoom() {
                 </div>
 
                 {role === 'host' && (
-                  <div className="browser-room-section">
-                    <div className="browser-section-title"><span>ROOM PERMISSIONS</span><h2>Who controls playback?</h2></div>
+                  <div className="lite-settings-group">
+                    <h3>Room permissions</h3>
                     <label className="bs-permissions">Allow all devices to control playback <input type="checkbox" checked={permissions === 'everyone'} onChange={(event) => { const next = event.target.checked ? 'everyone' : 'host'; setPermissions(next); void request('set-permissions', { permissions: next }).catch((cause) => setError(errorMessage(cause))); }} /></label>
                     <label className="bs-slider">Room volume <b>{Math.round(globalVolume * 100)}%</b><input type="range" min="0" max="100" value={Math.round(globalVolume * 100)} onChange={(event) => { const next = Number(event.target.value) / 100; setGlobalVolume(next); try { send('set-global-volume', { volume: next }); } catch { /* disconnected */ } }} /></label>
                   </div>
                 )}
 
-                {role === 'host' && <div className="browser-room-section">
-                  <div className="browser-section-title"><span>MUSIC SEARCH</span><h2>Find a track.</h2><p>{searchMode === 'catalog' ? 'Download opens YTMP3 in a new tab with the title and artist. Check the recording, then return and import a file you have permission to share.' : 'Search independent music with artist-approved downloads on Jamendo.'}</p></div>
-                  <div className="bs-search-modes" role="group" aria-label="Music search source">
-                    {(['catalog', 'jamendo'] as const).map((mode) => <button key={mode} type="button" aria-pressed={searchMode === mode} disabled={searchBusy || busy} className={'button button-secondary' + (searchMode === mode ? ' is-active' : '')} onClick={() => { if (mode !== searchMode) { setSearchMode(mode); setSearchResults([]); setSearchUnavailable(''); } }}>{mode === 'catalog' ? 'Song discovery' : 'Jamendo downloads'}</button>)}
-                  </div>
-                  <div className="bs-search"><input type="search" className="browser-text-input" aria-label="Search song title or artist" value={searchQuery} maxLength={120} disabled={searchBusy} onChange={(event) => setSearchQuery(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter' && !searchBusy) void searchMusic(); }} placeholder="Search song title or artist" /><button className="button button-secondary" disabled={searchBusy || !searchQuery.trim()} onClick={() => void searchMusic()}>{searchBusy ? 'Searching…' : 'Search'}</button></div>
-                  <input ref={manualFileRef} type="file" hidden accept="audio/*,video/*,.mp3,.m4a,.aac,.wav,.ogg,.opus,.flac,.mp4,.mkv,.webm,.mov" onChange={(event) => {
-                    const file = event.currentTarget.files?.[0];
-                    const selection = manualSelectionRef.current;
-                    event.currentTarget.value = '';
-                    manualSelectionRef.current = null;
-                    if (file && selection) void importManualFile(file, selection);
-                  }} />
-                  {searchUnavailable && <p className="browser-inline-note">{searchUnavailable}</p>}
-                  {searchMode === 'catalog' && searchResults.length > 0 && <p className="browser-inline-note">Metadata only · Select an audio or video file (max 40 MB, 10 minutes). The chosen title and artist label your imported file; the recording is not verified by audio fingerprint.</p>}
-                  {searchResults.map((item, index) => <div className="bs-search-result" key={String(item.id ?? index) + ':' + index}>
-                    <span><strong>{String(item.title ?? 'Track')}</strong>{searchMode === 'jamendo'
-                      ? <small>{String(item.creator ?? '')} · <a href={String(item.source_page_url)} target="_blank" rel="noopener noreferrer">Jamendo</a> · <a href={String(item.license_url)} target="_blank" rel="noopener noreferrer">{String(item.license ?? '')}</a></small>
-                      : <small>{String(item.artist ?? '')}{typeof item.duration === 'number' ? ' · ' + formatTime(item.duration / 1000) : ''}</small>}</span>
-                    {searchMode === 'jamendo'
-                      ? <button className="button button-quiet" disabled={busy || item.download_allowed !== true} onClick={() => void addMusicResult(item)}>{item.download_allowed !== true ? 'Download unavailable' : busy ? 'Downloading…' : 'Add to queue'}</button>
-                      : <div className="bs-search-actions"><a className="button button-quiet" href={catalogSourceUrl(item)} target="_blank" rel="noopener noreferrer">Find source</a><a className="button button-secondary" href={downloadSearchUrl(item)} target="_blank" rel="noopener noreferrer" aria-label={'Download via YTMP3 in a new tab for ' + String(item.title)}>Download ↗</a><button className="button button-secondary" disabled={busy} onClick={() => chooseManualFile(item)}>Import file</button></div>}
-                  </div>)}
-                </div>}
 
-                <div className="browser-room-section">
-                  <div className="browser-section-title"><span>ROOM CHAT</span><h2>Talk to the other devices.</h2></div>
-                  <div className="bs-chat-log" role="log" aria-live="polite" aria-relevant="additions">{chat.length === 0 ? <p className="bs-chat-empty">No messages yet. Say hello to the room.</p> : chat.map((item) => <p key={item.id}><strong>{item.username}</strong><span>{item.message}</span></p>)}</div>
-                  <div className="bs-search"><input type="text" className="browser-text-input" aria-label="Room chat message" autoComplete="off" value={chatDraft} maxLength={500} onChange={(event) => setChatDraft(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter') void sendChat(); }} placeholder="Send a room message" /><button className="button button-secondary" onClick={() => void sendChat()} disabled={!chatDraft.trim()}>Send</button></div>
-                </div>
-
-                <div className="browser-room-actions">
-                  <button className="button button-quiet" onClick={() => closeSession()}>Leave room</button>
-                  <button className="button button-secondary" onClick={() => void navigator.clipboard?.writeText(roomCode)}>Copy room code</button>
-                </div>
               </div>
-            )}
-          </section>
-
-          <aside className="browser-room-panel browser-room-side">
-            <div className="browser-room-connection"><span>SIGNALING / MEDIA SERVICE</span><b className={role === 'idle' ? 'is-missing' : 'is-configured'}>{role === 'idle' ? 'Disconnected' : 'Connected'}</b></div>
-            {role !== 'idle' && <div className="bs-side-peers"><strong>CONNECTED DEVICES · {peers.length}</strong>{peers.map((peer) => <div key={peer.peerId}><span>{peer.username}</span><small>{peer.role} · {peer.rttMs ? peer.rttMs.toFixed(1) + ' ms RTT' : 'clock acquiring'}</small></div>)}</div>}
-          </aside>
-        </div>
-
-        {(error || status) && <div className={error ? 'browser-room-feedback has-error' : 'browser-room-feedback'} role="status" aria-live="polite"><span>{error ? 'ERROR' : 'STATUS'}</span><p>{error || status}</p></div>}
-      </section>
+            </details>
+          </div>
+        </section>
+      )}
     </main>
   );
 }
